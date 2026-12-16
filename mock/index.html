@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>しあわせフォト モック</title>
+  <link rel="stylesheet" href="./static/css/app.css">
+  <link rel="stylesheet" href="./mock.css">
+</head>
+<body class="mock-index">
+  <div class="mock-banner">モック版：サーバーなしで動きます。写真はこのブラウザの中だけに残ります。</div>
+  <header>
+    <h1>しあわせフォト モック</h1>
+    <p class="lead">正月親戚会 幸せ度フォトの画面を、サーバーなしで試せます</p>
+  </header>
+  <main>
+    <h2>撮影ページ（チームのスマホ）</h2>
+    <ul class="mock-links">
+      <li><a href="./team.html?team=1">チーム1</a></li>
+      <li><a href="./team.html?team=2">チーム2</a></li>
+      <li><a href="./team.html?team=3">チーム3</a></li>
+      <li><a href="./team.html?team=4">チーム4</a></li>
+    </ul>
+    <h2>そのほかのページ</h2>
+    <ul class="mock-links">
+      <li><a href="./board.html">中央端末（みんなの写真）</a></li>
+      <li><a href="./qr.html">チームの QR コード</a></li>
+    </ul>
+    <h2>試し方</h2>
+    <ol class="mock-steps">
+      <li>撮影ページで「しゃしんを とる」を押し、顔の写った写真を選びます（PC ではファイル選択になります）。</li>
+      <li>AI が笑顔から点数を出し、点数に応じて写真が光ります。</li>
+      <li>同じブラウザの別タブで中央端末を開くと、撮った写真が3秒ごとに並びます。</li>
+    </ol>
+    <p class="mock-note">本番と違い、写真はほかのスマホや中央端末には届きません。イベントの鍵（EVENT_KEY）もありません。</p>
+    <p><button type="button" id="reset" class="big-button secondary">保存した写真をすべて消す</button></p>
+    <p id="reset-message" role="status"></p>
+  </main>
+  <script src="./mock-config.js"></script>
+  <script src="./mock-api.js"></script>
+  <script>
+    document.getElementById('reset').addEventListener('click', async () => {
+      await window.__mockReset();
+      document.getElementById('reset-message').textContent = '消しました。';
+    });
+  </script>
+</body>
+</html>

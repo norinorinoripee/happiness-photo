@@ -9,7 +9,8 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "build:mock": "node scripts/build-mock.js"
   },
   "dependencies": {
     "@vladmandic/face-api": "^1.7.15",

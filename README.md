@@ -117,3 +117,12 @@ npm test
 | NFR1 30分止まらない | 失敗しても次の撮影・問い合わせを続ける作り、サーバーの 500 処理 | 30分テスト |
 | NFR2 モバイル回線 | 写真を長い辺 1280px に縮めて送る、モデルを自前で配る | 30分テスト |
 | NFR4 家族だけが見られる | `EVENT_KEY` 入りの URL、鍵が違えば 404 | `test/app.test.js` |
+
+## モック（GitHub Pages）
+
+サーバーなしで画面を試せるモックを GitHub Pages に公開します。本物の `public/` の画面と JS をそのまま使い、サーバーへの通信だけを `mock/mock-api.js` に置きかえています。
+
+- 写真と点数は、開いたブラウザの IndexedDB にだけ残ります。ほかのスマホや中央端末には届きません。
+- イベントの鍵（EVENT_KEY）はありません。家族の写真を撮って試すときは、公開ページであることに気をつけてください（写真はブラウザの外には出ません）。
+- main に push すると `.github/workflows/pages-mock.yml` が作って公開します。
+- 手元で作るとき: `MOCK_BASE_URL=http://localhost:8080/ npm run build:mock` で `dist-mock/` ができます。
