@@ -1,0 +1,23 @@
+/* モック版だけの見た目 */
+.mock-banner {
+  background: #3b2a1a;
+  color: #fff;
+  font-size: 0.85rem;
+  text-align: center;
+  padding: 6px 12px;
+}
+.mock-banner a { color: #ffd76e; }
+.mock-index main { max-width: 640px; margin: 0 auto; }
+.mock-index h2 { font-size: 1.2rem; margin: 1.2em 0 0.4em; }
+.mock-links { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.mock-links a {
+  display: inline-block;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-decoration: none;
+  font-weight: bold;
+}
+.mock-steps li { margin-bottom: 0.3em; }
+.mock-note { background: var(--sub); border-radius: 12px; padding: 10px 14px; }
