@@ -1,0 +1,19 @@
+{
+  "name": "happiness-photo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "正月親戚会 幸せ度フォト: 撮った写真の笑顔を AI が判定し、点数に応じて光らせる Web アプリ",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@vladmandic/face-api": "^1.7.15",
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4"
+  }
+}
