@@ -36,7 +36,7 @@
 - [x] **Step 6 — 点数と光り方のテストを書いて動かす**（FR2、FR2.1、FR2.2、FR3、FR3.1、FR4.1）
   - `test/scoring.test.js`：笑顔のほうが高い点数／顔0人は `null`／何人もいれば最高点／0〜100 の整数に収まる。
   - `test/glow.test.js`：点数に合う段階が選ばれる（境目を含む）／段階の一覧を変えると選ばれる段階が変わる。
-- [ ] **Step 7 — サーバーと API を作る**（FR1、FR1.1、FR3.1、FR4、NFR1、NFR4）
+- [x] **Step 7 — サーバーと API を作る**（FR1、FR1.1、FR3.1、FR4、NFR1、NFR4）
   - `server/app.js`：Express のアプリを作る関数（テストから鍵、保存先、設定の場所を渡せる）。
     - `GET /e/:key/team/:team` 撮影ページ、`GET /e/:key/board` 中央端末ページ、`GET /e/:key/qr` 4チーム分の QR ページ。
     - `GET /api/e/:key/config` 光り方の設定とチームの一覧（問い合わせのたびにファイルを読み直す）。
@@ -45,19 +45,19 @@
     - `GET /api/e/:key/qr` 4チームの撮影ページの URL と、その QR コード（画像の data URL）。
     - 鍵が違えば 404。予期しないエラーはログに書き、500 と短い説明を返す。サーバー全体は止めない。
   - `server/index.js`：起動。`EVENT_KEY` がない、または16文字より短いときは理由を出して起動しない。起動時に4チームと中央端末の URL を表示する。
-- [ ] **Step 8 — API のテストを書いて動かす**（FR1.1、FR2、FR3.1、FR4、NFR4）
+- [x] **Step 8 — API のテストを書いて動かす**（FR1.1、FR2、FR3.1、FR4、NFR4）
   - `test/app.test.js`：正しい鍵とチームで送ると保存され一覧に出る／鍵が違えば 404／チーム・点数・画像が合わなければ 400 で何も保存されない／設定の API がファイルを読み直す。テストは一時フォルダに保存し、本番の `data/` は使わない。
-- [ ] **Step 9 — 画面を作る**（FR1、FR1.1、FR2、FR2.1、FR3、FR4、FR4.1、NFR1、NFR2）
+- [x] **Step 9 — 画面を作る**（FR1、FR1.1、FR2、FR2.1、FR3、FR4、FR4.1、NFR1、NFR2）
   - 撮影ページ `public/team.html`、`public/js/team.js`：URL からチームを決めて表示する（チームを選ぶ操作はない）。撮影 → 長い辺 1280px に縮める → 顔を判定 → 顔がなければ「顔が見つからなかったよ。もう一回撮ってね」と出し、すぐ撮り直せる → 点数と光り方を表示 → サーバーへ送る。送るのに失敗したら、写真を残したまま「もう一度送る」ボタンを出す。モデルの読み込みに失敗したら、再読み込みを促す。どの失敗でも次の撮影はできる状態に戻す。
   - 中央端末ページ `public/board.html`、`public/js/board.js`：3秒ごとに新しい写真を問い合わせ、一覧の先頭に足す。写真ごとにチーム名と点数を出し、同じ段階で光らせる。通信に失敗しても次の問い合わせを続ける。
   - QR ページ `public/qr.html`、`public/js/qr.js`：4チームの QR コードを並べる。
   - 共通の見た目 `public/css/app.css` と光る演出 `public/css/glow.css`（`level` ごとの影とアニメーション）。
   - 操作できる要素と確かめる要素に `data-testid` を付ける（`capture-button`、`retry-send-button`、`result-score`、`result-photo`、`message`、`board-list`、`board-item`、`qr-item`）。
-- [ ] **Step 10 — 画面の動きの確かめ方を決める**（FR1、FR2、FR3、FR4、FR4.1）
+- [x] **Step 10 — 画面の動きの確かめ方を決める**（FR1、FR2、FR3、FR4、FR4.1）
   - 画面の動き（カメラ、表情の判定モデル、光る演出）はブラウザの中でしか動かないため、単体テストは書かない。画面が使う点数の計算と光り方の段階は Step 6 で確かめている。実際のスマホと中央端末での確かめ方は README と `unit-test-instructions.md` に書き、Build and Test で行う。
-- [ ] **Step 11 — 起動の設定**（NFR2）
+- [x] **Step 11 — 起動の設定**（NFR2）
   - `npm start` で `server/index.js` を起動する。`PORT` の初期値は 3000、`DATA_DIR` の初期値は `data/`。
-- [ ] **Step 12 — 使い方の説明と追跡表**（NFR1、NFR2）
+- [x] **Step 12 — 使い方の説明と追跡表**（NFR1、NFR2）
   - `README.md`：起動のしかた、`EVENT_KEY` の決め方、QR ページの使い方、光り方の変え方、本番前の30分テストのやり方、当日サーバーを置く場所の候補。
 
 ## Assumptions

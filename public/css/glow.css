@@ -1,0 +1,62 @@
+/* 光る演出（FR3、FR4.1）
+   段階の level（0〜3）ごとに影とアニメーションを変える。
+   色は config/glow.json の color を --glow-color で受け取る。 */
+.glow {
+  --glow-color: transparent;
+  position: relative;
+  transition: box-shadow 0.4s ease;
+  overflow: visible;
+}
+.glow img { border-radius: inherit; }
+
+/* 0: 光らない */
+.glow-level-0 { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+
+/* 1: ふんわり */
+.glow-level-1 {
+  box-shadow: 0 0 18px 4px var(--glow-color);
+  animation: glow-soft 3s ease-in-out infinite;
+}
+
+/* 2: きらきら */
+.glow-level-2 {
+  box-shadow: 0 0 28px 10px var(--glow-color);
+  animation: glow-twinkle 1.4s ease-in-out infinite;
+}
+
+/* 3: まぶしい */
+.glow-level-3 {
+  box-shadow: 0 0 40px 18px var(--glow-color), 0 0 90px 30px var(--glow-color);
+  animation: glow-dazzle 0.9s ease-in-out infinite;
+}
+.glow-level-3::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  background-size: 250% 100%;
+  animation: glow-shine 1.8s linear infinite;
+}
+
+@keyframes glow-soft {
+  0%, 100% { box-shadow: 0 0 12px 2px var(--glow-color); }
+  50% { box-shadow: 0 0 24px 8px var(--glow-color); }
+}
+@keyframes glow-twinkle {
+  0%, 100% { box-shadow: 0 0 20px 6px var(--glow-color); filter: brightness(1); }
+  50% { box-shadow: 0 0 40px 16px var(--glow-color); filter: brightness(1.12); }
+}
+@keyframes glow-dazzle {
+  0%, 100% { box-shadow: 0 0 36px 14px var(--glow-color), 0 0 80px 26px var(--glow-color); filter: brightness(1.05); }
+  50% { box-shadow: 0 0 56px 24px var(--glow-color), 0 0 120px 44px var(--glow-color); filter: brightness(1.25); }
+}
+@keyframes glow-shine {
+  from { background-position: 150% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow-level-1, .glow-level-2, .glow-level-3, .glow-level-3::after { animation: none; }
+}

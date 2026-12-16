@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>しあわせフォト</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/glow.css">
+</head>
+<body class="team-page">
+  <header class="team-header">
+    <h1 id="team-name">しあわせフォト</h1>
+    <p class="lead">しあわせそうな かおを とってね！</p>
+  </header>
+
+  <main>
+    <section class="result" id="result" hidden>
+      <div class="photo-frame glow" id="result-frame">
+        <img id="result-photo" data-testid="result-photo" alt="とった しゃしん">
+      </div>
+      <p class="score-line">
+        しあわせど <span id="result-score" data-testid="result-score" class="score">--</span> てん
+      </p>
+      <p class="tier-label" id="result-tier"></p>
+    </section>
+
+    <p id="message" data-testid="message" class="message" role="status" aria-live="polite">じゅんび ちゅう…</p>
+
+    <div class="actions">
+      <button type="button" id="capture-button" data-testid="capture-button" class="big-button" disabled>📷 しゃしんを とる</button>
+      <button type="button" id="retry-send-button" data-testid="retry-send-button" class="big-button secondary" hidden>もう一度 おくる</button>
+      <button type="button" id="reload-button" class="big-button secondary" hidden>ページを よみこみなおす</button>
+    </div>
+    <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
+  </main>
+
+  <script type="module" src="/static/js/team.js"></script>
+</body>
+</html>

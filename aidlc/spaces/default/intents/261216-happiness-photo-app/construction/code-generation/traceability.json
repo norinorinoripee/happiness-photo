@@ -1,0 +1,16 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["FR1.1", "FR2.1", "FR2.2", "FR3.1", "FR4.1", "FR5", "NFR1", "NFR2", "NFR3", "NFR4"],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "server/app.js" },
+    { "id": "FR2.1", "status": "OK", "target": "public/js/scoring.js" },
+    { "id": "FR2.2", "status": "OK", "target": "public/js/scoring.js" },
+    { "id": "FR3.1", "status": "OK", "target": "public/js/glow.js" },
+    { "id": "FR4.1", "status": "OK", "target": "public/js/board.js" },
+    { "id": "FR5", "status": "OK", "target": "server/store.js" },
+    { "id": "NFR1", "status": "OK", "target": "public/js/team.js" },
+    { "id": "NFR2", "status": "OK", "target": "README.md" },
+    { "id": "NFR3", "status": "N/A", "target": "待ち時間に上限を設けない要件のため、作るものはない（RA-Q3）" },
+    { "id": "NFR4", "status": "OK", "target": "server/app.js" }
+  ]
+}
