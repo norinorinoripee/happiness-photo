@@ -68,3 +68,4 @@
 
 <!-- Project-specific corrections from human feedback. -->
 <!-- Format: NEVER/ALWAYS [behavior] (learned [date]) -->
+- レビューの指摘のうち、作りながら調整しても困らないものはリスクとして許容し、人に聞かずに先に進む。承認の場面そのものは、これまでどおり人に確かめる。 (learned 2026-12-16) <!-- cid:261216-happiness-photo-app:code-generation:15e80c9d0b0082acef2a380dc51da2ece7b070fa1aa7f241aadd69c827bd88c1 -->
