@@ -39,6 +39,8 @@
 
 <!-- Project-specific specialisation. -->
 
+- コードの書き方のチェック（Prettier や ESLint などのフォーマッタ・リンター）は、次の AI-DLC の作業で導入する。 (learned 2026-12-19) <!-- cid:261216-aws-deploy:practices-discovery:0bf07b54ac3841bb931302c437fee0561df018587b27b9764cc829c91ae26437 -->
+
 ## Tech Stack
 
 <!-- Technology choices locked for this project. -->
@@ -58,11 +60,17 @@
 <!-- Format: - NEVER [behavior] (affirmed [date]) -->
 <!-- Example: - NEVER throw exceptions across service layer boundaries (affirmed 2026-05-17) -->
 
+- NEVER AWS の鍵や秘密の値をリポジトリに書かない。 (affirmed 2026-12-19)
+
 ## Mandated
 
 <!-- Populated by practices-discovery affirmation gate. -->
 <!-- Format: - ALWAYS [behavior] (affirmed [date]) -->
 <!-- Example: - ALWAYS use Result<T,E> for fallible operations in service layer (affirmed 2026-05-17) -->
+
+- ALWAYS GitHub Actions から AWS へ配るときは、OIDC で借りた IAM ロールを使う。 (affirmed 2026-12-19)
+
+- ALWAYS `main` への変更は pull request を通して取り込む。 (affirmed 2026-12-19)
 
 ## Corrections
 
