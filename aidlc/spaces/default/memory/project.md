@@ -77,3 +77,4 @@
 <!-- Project-specific corrections from human feedback. -->
 <!-- Format: NEVER/ALWAYS [behavior] (learned [date]) -->
 - レビューの指摘のうち、作りながら調整しても困らないものはリスクとして許容し、人に聞かずに先に進む。承認の場面そのものは、これまでどおり人に確かめる。 (learned 2026-12-16) <!-- cid:261216-happiness-photo-app:code-generation:15e80c9d0b0082acef2a380dc51da2ece7b070fa1aa7f241aadd69c827bd88c1 -->
+- 技術的に答えが一つに決まる問いは、人に聞かずに決めて理由を質問ファイルに書く。人に聞くのは、本人の環境や好みで答えが変わることと、承認の場面だけにする。 (learned 2026-12-19) <!-- cid:261216-aws-deploy:nfr-design:1009ea6d28c5bc8885841a0b6ddd6433cbeaf82eec1b5de300a8247498b9458e -->
