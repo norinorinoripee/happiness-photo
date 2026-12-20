@@ -1,11 +1,10 @@
-# pull request と main への push で、テストとカバレッジと構成のテストを動かす（NFR5.1、FR4.2）
-# AWS には入らない。「AWS に配る」ワークフローからも最初の段階として呼ばれる。
+# pull request で、テストとカバレッジと構成のテストと依存の脆弱性のチェックを動かす（NFR5.1、FR4.2）
+# AWS には入らない。main では「AWS に配る」ワークフローが最初の段階として呼ぶ
+# （main への push で単独では動かさない。同じテストが2回動かないようにするため）。
 name: テスト
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_call:
     inputs:
       ref:
@@ -34,6 +33,8 @@ jobs:
             infra/package-lock.json
       - name: アプリの依存を入れる
         run: npm ci
+      - name: 本番の依存の脆弱性のチェック（high 以上で失敗）
+        run: npm audit --omit=dev --audit-level=high
       - name: アプリのテスト
         run: npm test
       - name: server/ の行カバレッジ（80% を下回ると失敗）
