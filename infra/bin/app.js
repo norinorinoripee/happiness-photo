@@ -3,6 +3,8 @@
 // 文脈の値（-c で渡す。GitHub Actions は GitHub の変数から渡す）:
 //   hostedZoneId    必須。Route 53 の ntalab.foo のホストゾーンの ID（setup.sh が表示する）
 //   account         AWS アカウントの番号。なければ CDK_DEFAULT_ACCOUNT
+//   budgetEmail     必須。予算アラートの宛先のメール。配る処理が SSM の /happiness-photo/budget-email から
+//                   読んで渡す（リポジトリに書かない）。手元で合成するときはテスト用の値でよい
 //   lambdaBuildDir  Lambda の荷物のフォルダ。初期値はリポジトリ直下の .lambda-build
 //                   （先に `node scripts/build-lambda.js` で作る）
 // ホストゾーンは fromLookup（AWS に問い合わせる）ではなく ID で参照するので、
@@ -25,6 +27,10 @@ const account = app.node.tryGetContext('account') || process.env.CDK_DEFAULT_ACC
 if (!account) {
   throw new Error('AWS アカウントの番号が分かりません。-c account=<番号> で渡すか、AWS に入った状態で実行してください。');
 }
+const budgetEmail = app.node.tryGetContext('budgetEmail');
+if (!budgetEmail) {
+  throw new Error('文脈の値 budgetEmail（予算アラートの宛先）がありません。-c budgetEmail=<アドレス> で渡してください（infra/README.md）。');
+}
 const lambdaBuildDir = path.resolve(INFRA_DIR, app.node.tryGetContext('lambdaBuildDir') || path.join(REPO_ROOT, '.lambda-build'));
 
-buildStacks(app, { account, hostedZoneId, lambdaBuildDir });
+buildStacks(app, { account, hostedZoneId, lambdaBuildDir, budgetEmail });

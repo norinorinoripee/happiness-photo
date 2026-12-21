@@ -9,7 +9,6 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as route53 from 'aws-cdk-lib/aws-route53';
@@ -22,7 +21,7 @@ import { config } from '../config.js';
 export class AppStack extends Stack {
   constructor(scope, id, props) {
     super(scope, id, props);
-    const { hostedZone, domainName, certificate, photosBucket, table, lambdaBuildDir } = props;
+    const { hostedZone, domainName, certificate, photosBucket, table, lambdaBuildDir, budgetEmail } = props;
 
     // ---- 部品の S3（画面の JS・CSS と face-api のモデル）----
     // 非公開。CloudFront の OAC だけが読める。中身は GitHub Actions が aws s3 sync で書く。
@@ -181,8 +180,12 @@ export class AppStack extends Stack {
     });
 
     // ---- AWS Budgets：アカウント全体で月 3 ドル（NFR1.3、NFR6.4）----
-    // 宛先は setup.sh が SSM に入れた値を、配るときに参照する（リポジトリに書かない。R-02）
-    const budgetEmail = ssm.StringParameter.valueForStringParameter(this, config.budgetEmailParam);
+    // 宛先は setup.sh が SSM の /happiness-photo/budget-email に入れた値。配る処理（deploy-aws.yml）が
+    // 配る用のロールで読み、文脈の値 budgetEmail で渡す（リポジトリに書かない）。
+    // CloudFormation の SSM の型のパラメータで読むと、CDK の配る用のロールに読む権限がなく失敗するため（Code Generation の R-01）。
+    if (!budgetEmail) {
+      throw new Error('AppStack: 予算アラートの宛先 budgetEmail がありません。');
+    }
     const subscribers = [{ subscriptionType: 'EMAIL', address: budgetEmail }];
     new budgets.CfnBudget(this, 'MonthlyBudget', {
       budget: {

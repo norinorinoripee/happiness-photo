@@ -19,7 +19,12 @@ export const config = {
   },
   // 最初の準備（setup.sh）で作るもの。CDK は名前だけを参照する
   eventKeyParam: '/happiness-photo/event-key',
+  // 予算の宛先。CDK は読まない。配る処理（deploy-aws.yml）が読んで文脈の値 budgetEmail で渡す
   budgetEmailParam: '/happiness-photo/budget-email',
+  // CDK の準備（cdk bootstrap）の識別子とスタック名。アカウントに共通の CDKToolkit（hnb659fds）には触れない。
+  // 識別子は infra/cdk.json の @aws-cdk/core:bootstrapQualifier と同じ値
+  cdkQualifier: 'hpphoto',
+  cdkToolkitStackName: 'HappinessPhotoCDKToolkit',
   deployRoleName: 'happiness-photo-github-deploy',
   // 費用の目安（月 3 ドル、約 450 円。NFR1.3）
   budgetUsd: 3,

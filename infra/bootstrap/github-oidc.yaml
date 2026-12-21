@@ -2,6 +2,7 @@
 # FR4.1、NFR4.7、NFR4.8：
 # - GitHub の OIDC の ID プロバイダー（アカウントにまだなければ作る）
 # - 配る用のロール happiness-photo-github-deploy（main への push からだけ借りられる）
+#   借りられるのは CDK の準備（識別子 hpphoto）のロールだけ。読めるのは予算の宛先の SSM の1つだけ
 # - CloudFormation の実行の管理ポリシー happiness-photo-cfn-exec
 #   （cdk bootstrap の --cloudformation-execution-policies に渡す。このアプリが使うサービスに限る）
 # 部品の S3 への書き込みと CloudFront の無効化は、ここでは許さない。
@@ -69,11 +70,17 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              # cdk deploy は、cdk bootstrap が作ったロールを借りて配る
+              # cdk deploy は、cdk bootstrap が作ったロールを借りて配る。
+              # このアプリ専用の識別子 hpphoto のロールだけ（アカウントに共通の CDKToolkit のロールは借りない。R-02）
               - Sid: AssumeCdkBootstrapRoles
                 Effect: Allow
                 Action: sts:AssumeRole
-                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-*
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hpphoto-*
+              # 予算アラートの宛先を読み、cdk deploy に文脈の値で渡す（この1つのパラメータだけ。R-01）
+              - Sid: ReadBudgetEmail
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/happiness-photo/budget-email
               # 部品の S3 の名前と配信の ID を、スタックの出力から読む
               - Sid: ReadStackOutputs
                 Effect: Allow
@@ -102,7 +109,7 @@ Resources:
             Resource:
               - !Sub arn:${AWS::Partition}:s3:::happinessphoto*
               - !Sub arn:${AWS::Partition}:s3:::happinessphoto*/*
-          # Lambda のコードを cdk bootstrap の S3 から読む
+          # Lambda のコードを cdk bootstrap（識別子 hpphoto）の S3 から読む
           - Sid: ReadCdkAssets
             Effect: Allow
             Action:
@@ -110,8 +117,8 @@ Resources:
               - s3:GetBucket*
               - s3:List*
             Resource:
-              - !Sub arn:${AWS::Partition}:s3:::cdk-hnb659fds-assets-${AWS::AccountId}-*
-              - !Sub arn:${AWS::Partition}:s3:::cdk-hnb659fds-assets-${AWS::AccountId}-*/*
+              - !Sub arn:${AWS::Partition}:s3:::cdk-hpphoto-assets-${AWS::AccountId}-*
+              - !Sub arn:${AWS::Partition}:s3:::cdk-hpphoto-assets-${AWS::AccountId}-*/*
           - Sid: DynamoDB
             Effect: Allow
             Action: dynamodb:*
@@ -185,7 +192,7 @@ Resources:
             Effect: Allow
             Action: budgets:*
             Resource: !Sub arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/*
-          # 配るときに SSM の値（予算の宛先、cdk bootstrap の版）を参照する。書き込みはしない
+          # 配るときに SSM の値（cdk bootstrap（識別子 hpphoto）の版など）を参照する。書き込みはしない
           - Sid: SsmRead
             Effect: Allow
             Action:
@@ -193,7 +200,7 @@ Resources:
               - ssm:GetParameters
             Resource:
               - !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/happiness-photo/*
-              - !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/*
+              - !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/hpphoto/*
               - !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk/exports/HappinessPhoto*
 
 Outputs:

@@ -15,7 +15,9 @@
 # すること:
 #   1. Route 53 の ntalab.foo のホストゾーンと、photo.ntalab.foo のレコードがないことを確かめる
 #   2. GitHub の OIDC と配る用のロール（github-oidc.yaml）を CloudFormation で配る
-#   3. cdk bootstrap を東京と us-east-1 で実行する（実行の権限は 2 の管理ポリシーに限る）
+#   3. cdk bootstrap を東京と us-east-1 で実行する（実行の権限は 2 の管理ポリシーに限る）。
+#      このアプリ専用の識別子 hpphoto とスタック HappinessPhotoCDKToolkit で作り、
+#      アカウントに共通の CDKToolkit（識別子 hnb659fds）には触れない
 #   4. イベントの鍵がなければ作って SSM に SecureString で保存する（値は画面に出さない）
 #   5. 予算アラートの宛先のメールを SSM に保存する
 #   6. GitHub の変数に入れる値を表示する
@@ -33,6 +35,11 @@ APP_STACK="HappinessPhotoApp"
 EVENT_KEY_PARAM="/happiness-photo/event-key"
 BUDGET_EMAIL_PARAM="/happiness-photo/budget-email"
 OIDC_URL_HOST="token.actions.githubusercontent.com"
+# CDK の準備の識別子とスタック名（infra/cdk.json、infra/config.js と同じ値）
+CDK_QUALIFIER="hpphoto"
+CDK_TOOLKIT_STACK="HappinessPhotoCDKToolkit"
+# 準備に使う CDK の版（infra/package.json の aws-cdk と同じ版に固定する。R-06）
+CDK_VERSION="2.1151.0"
 
 step() { printf '\n== %s\n' "$1"; }
 fail() { printf '\n止まりました: %s\n' "$1" >&2; exit 1; }
@@ -118,10 +125,13 @@ DEPLOY_ROLE_ARN="$(stack_output DeployRoleArn)"
 EXEC_POLICY_ARN="$(stack_output CfnExecPolicyArn)"
 
 # ---- 3. cdk bootstrap ----
-step "3. CDK の準備（cdk bootstrap）を東京と ${CERT_REGION} で実行します"
+step "3. CDK の準備（cdk bootstrap、識別子 ${CDK_QUALIFIER}、スタック ${CDK_TOOLKIT_STACK}）を東京と ${CERT_REGION} で実行します"
 # 実行の権限は、管理者ではなく 2 の管理ポリシーに限る。--trust は付けない（同じアカウントだけ）。
-npx -y aws-cdk@2 bootstrap \
+# 専用の識別子とスタック名で作るので、ほかの CDK アプリの準備（CDKToolkit）があっても上書きしない（R-02）。
+npx -y "aws-cdk@${CDK_VERSION}" bootstrap \
   "aws://${ACCOUNT_ID}/${REGION}" "aws://${ACCOUNT_ID}/${CERT_REGION}" \
+  --qualifier "$CDK_QUALIFIER" \
+  --toolkit-stack-name "$CDK_TOOLKIT_STACK" \
   --cloudformation-execution-policies "$EXEC_POLICY_ARN" \
   --tags Project=happiness-photo
 

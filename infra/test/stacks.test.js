@@ -16,15 +16,20 @@ const cdkJson = JSON.parse(readFileSync(path.join(INFRA_DIR, 'cdk.json'), 'utf8'
 // 文脈の値はテスト用の値
 const ACCOUNT = '123456789012';
 const HOSTED_ZONE_ID = 'Z0123456789TESTZONE';
+const BUDGET_EMAIL = 'budget@example.com';
+const LAMBDA_BUILD_DIR = path.join(INFRA_DIR, 'test', 'fixtures', 'lambda');
 const CACHING_DISABLED = '4135ea2d-6df8-44a3-9df3-4b5a84be39ad';
 const ALL_VIEWER_EXCEPT_HOST_HEADER = 'b689b0a8-53d0-40ab-baf2-68738e2966ac';
 
 function synth() {
-  const app = new App({ context: { ...cdkJson.context, account: ACCOUNT, hostedZoneId: HOSTED_ZONE_ID } });
+  const app = new App({
+    context: { ...cdkJson.context, account: ACCOUNT, hostedZoneId: HOSTED_ZONE_ID, budgetEmail: BUDGET_EMAIL },
+  });
   const stacks = buildStacks(app, {
     account: app.node.tryGetContext('account'),
     hostedZoneId: app.node.tryGetContext('hostedZoneId'),
-    lambdaBuildDir: path.join(INFRA_DIR, 'test', 'fixtures', 'lambda'),
+    lambdaBuildDir: LAMBDA_BUILD_DIR,
+    budgetEmail: app.node.tryGetContext('budgetEmail'),
   });
   return {
     stacks,
@@ -184,7 +189,7 @@ test('NFR4.8, R-02: Lambda の S3 の権限は写真の photos/* だけ。SSM �
   assert.match(JSON.stringify(ssmStatements[0].Resource), /parameter\/happiness-photo\/event-key"/);
 });
 
-test('NFR1.5, NFR6.1, NFR1.3, NFR6.4: ロググループは 30日。予算は月 3 ドル、実額 80% と見込み 100% で知らせ、宛先は SSM の値', () => {
+test('NFR1.5, NFR6.1, NFR1.3, NFR6.4: ロググループは 30日。予算は月 3 ドル、実額 80% と見込み 100% で知らせる', () => {
   t.app.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 30 });
   t.app.hasResourceProperties('AWS::Budgets::Budget', {
     Budget: { BudgetType: 'COST', TimeUnit: 'MONTHLY', BudgetLimit: { Amount: 3, Unit: 'USD' } },
@@ -193,11 +198,38 @@ test('NFR1.5, NFR6.1, NFR1.3, NFR6.4: ロググループは 30日。予算は月
       Match.objectLike({ Notification: Match.objectLike({ NotificationType: 'FORECASTED', Threshold: 100, ThresholdType: 'PERCENTAGE' }) }),
     ],
   });
-  const params = t.app.toJSON().Parameters;
-  const emailParam = Object.values(params).find((p) => p.Default === config.budgetEmailParam);
-  assert.equal(emailParam.Type, 'AWS::SSM::Parameter::Value<String>');
-  // メールの宛先はテンプレートに書かれていない
-  assert.ok(!JSON.stringify(t.app.toJSON()).match(/[^\s"@]+@[^\s"@]+\.[a-z]{2,}/i));
+});
+
+test('R-01, NFR6.4: 予算の宛先は文脈の値 budgetEmail から入る（SSM の型のパラメータは使わない）', () => {
+  const [budget] = resourcesOf(t.app, 'AWS::Budgets::Budget');
+  const subscribers = budget.Properties.NotificationsWithSubscribers.flatMap((n) => n.Subscribers);
+  assert.equal(subscribers.length, 2);
+  for (const s of subscribers) {
+    assert.deepEqual(s, { SubscriptionType: 'EMAIL', Address: BUDGET_EMAIL });
+  }
+  // CDK の配る用のロールが読めない SSM の型のパラメータ（予算の宛先）はテンプレートにない
+  const params = Object.values(t.app.toJSON().Parameters ?? {});
+  assert.ok(!params.some((p) => p.Default === config.budgetEmailParam), '予算の宛先を SSM の型のパラメータで読んでいる');
+  // テンプレートに書かれたメールアドレスは、渡した宛先だけ
+  const emails = JSON.stringify(t.app.toJSON()).match(/[^\s"@]+@[^\s"@]+\.[a-z]{2,}/gi) ?? [];
+  assert.deepEqual([...new Set(emails)], [BUDGET_EMAIL]);
+});
+
+test('R-01: 予算の宛先がない、またはメールアドレスの形でないと、合成が分かる言葉で止まる', () => {
+  for (const budgetEmail of [undefined, '']) {
+    assert.throws(
+      () => buildStacks(new App({ context: cdkJson.context }), {
+        account: ACCOUNT, hostedZoneId: HOSTED_ZONE_ID, lambdaBuildDir: LAMBDA_BUILD_DIR, budgetEmail,
+      }),
+      /予算アラートの宛先 budgetEmail がありません/,
+    );
+  }
+  assert.throws(
+    () => buildStacks(new App({ context: cdkJson.context }), {
+      account: ACCOUNT, hostedZoneId: HOSTED_ZONE_ID, lambdaBuildDir: LAMBDA_BUILD_DIR, budgetEmail: 'not-an-email',
+    }),
+    /メールアドレスの形ではありません/,
+  );
 });
 
 test('R-01, NFR4.8: 配る用のロールには、この部品の S3 とこの配信だけを名前で許す（タグの条件は使わない）。出力がある', () => {
@@ -227,13 +259,17 @@ test('R-01, NFR4.8: 配る用のロールには、この部品の S3 とこの�
   });
 });
 
-test('FR4.1, NFR4.7: 準備のテンプレートの配る用のロールは main への push だけが OIDC で借りられる', () => {
+function bootstrapTemplate() {
   const stack = new Stack(new App(), 'BootstrapTemplate');
   new CfnInclude(stack, 'Template', {
     templateFile: path.join(INFRA_DIR, 'bootstrap', 'github-oidc.yaml'),
     parameters: { HostedZoneId: HOSTED_ZONE_ID, GitHubRepo: config.githubRepo },
   });
-  const tpl = Template.fromStack(stack);
+  return Template.fromStack(stack);
+}
+
+test('FR4.1, NFR4.7: 準備のテンプレートの配る用のロールは main への push だけが OIDC で借りられる', () => {
+  const tpl = bootstrapTemplate();
   tpl.hasResourceProperties('AWS::IAM::Role', {
     RoleName: config.deployRoleName,
     AssumeRolePolicyDocument: {
@@ -253,6 +289,39 @@ test('FR4.1, NFR4.7: 準備のテンプレートの配る用のロールは main
   // 配る用のロール自身には、部品の S3 と CloudFront の権限を付けない（アプリのスタックが名前で付ける）
   const [role] = Object.values(tpl.findResources('AWS::IAM::Role'));
   const actions = role.Properties.Policies.flatMap((p) => p.PolicyDocument.Statement.flatMap((s) => [].concat(s.Action)));
-  assert.deepEqual(actions.sort(), ['cloudformation:DescribeStacks', 'sts:AssumeRole']);
+  assert.deepEqual(actions.sort(), ['cloudformation:DescribeStacks', 'ssm:GetParameter', 'sts:AssumeRole']);
   tpl.hasResourceProperties('AWS::IAM::ManagedPolicy', { ManagedPolicyName: 'happiness-photo-cfn-exec' });
+});
+
+test('R-02, R-01, NFR4.8: CDK の準備は識別子 hpphoto。配る用のロールは cdk-hpphoto-* だけを借り、SSM は予算の宛先だけを読む', () => {
+  // 合成したスタックは、識別子 hpphoto の準備（版の SSM と配るロール）を使う
+  assert.equal(cdkJson.context['@aws-cdk/core:bootstrapQualifier'], config.cdkQualifier);
+  assert.equal(cdkJson.toolkitStackName, config.cdkToolkitStackName);
+  for (const stack of Object.values(t.stacks)) {
+    const json = Template.fromStack(stack).toJSON();
+    assert.equal(json.Parameters.BootstrapVersion.Default, '/cdk-bootstrap/hpphoto/version', stack.stackName);
+    assert.ok(!JSON.stringify(json).includes('hnb659fds'), `${stack.stackName} に共通の識別子が残っている`);
+  }
+
+  const tpl = bootstrapTemplate();
+  const [role] = Object.values(tpl.findResources('AWS::IAM::Role'));
+  const statements = role.Properties.Policies.flatMap((p) => p.PolicyDocument.Statement);
+  const assume = statements.filter((s) => [].concat(s.Action).includes('sts:AssumeRole'));
+  assert.equal(assume.length, 1);
+  assert.deepEqual(assume[0].Resource, { 'Fn::Sub': 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hpphoto-*' });
+  const ssmRead = statements.filter((s) => [].concat(s.Action).some((a) => a.startsWith('ssm:')));
+  assert.equal(ssmRead.length, 1);
+  assert.deepEqual([].concat(ssmRead[0].Action), ['ssm:GetParameter']);
+  assert.deepEqual(ssmRead[0].Resource, {
+    'Fn::Sub': 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/happiness-photo/budget-email',
+  });
+  // 準備のテンプレート全体に、共通の識別子 hnb659fds は残っていない（CloudFormation の実行の管理ポリシーも）。
+  // テスト用に包んだスタック自身の BootstrapVersion は数えないよう、ファイルの中身で確かめる
+  const yamlText = readFileSync(path.join(INFRA_DIR, 'bootstrap', 'github-oidc.yaml'), 'utf8');
+  assert.ok(!yamlText.includes('hnb659fds'));
+  assert.ok(!JSON.stringify(tpl.toJSON().Resources).includes('hnb659fds'));
+  const [policy] = Object.values(tpl.findResources('AWS::IAM::ManagedPolicy'));
+  const policyText = JSON.stringify(policy.Properties.PolicyDocument);
+  assert.match(policyText, /cdk-hpphoto-assets-/);
+  assert.match(policyText, /parameter\/cdk-bootstrap\/hpphoto\/\*/);
 });

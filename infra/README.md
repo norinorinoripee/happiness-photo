@@ -31,6 +31,7 @@ flowchart LR
 | `HappinessPhotoData` | 東京 | 写真の S3、DynamoDB の表（消しても残る `RETAIN`、表は削除保護あり） |
 | `HappinessPhotoApp` | 東京 | 部品の S3、Lambda、HTTP API、CloudFront、Route 53 のレコード、予算（月 3 ドル） |
 | `HappinessPhotoGitHubOidc` | 東京 | GitHub の OIDC と配る用のロール（最初の準備で人が一度だけ配る） |
+| `HappinessPhotoCDKToolkit` | 東京、`us-east-1` | CDK の準備（`cdk bootstrap`、識別子 `hpphoto`。最初の準備で作る） |
 
 ファイルの置き場所：
 
@@ -66,12 +67,31 @@ flowchart LR
 
 1. Route 53 に `ntalab.foo` のホストゾーンがあり、`photo.ntalab.foo` のレコードがまだないことを確かめます。
 2. GitHub の OIDC と、配る用のロール `happiness-photo-github-deploy` を作ります（`main` への push からだけ借りられます）。
-3. `cdk bootstrap` を東京と `us-east-1` で実行します。CloudFormation の実行の権限は、管理者ではなく、このアプリが使うサービスに限った `happiness-photo-cfn-exec` にします。
+3. `cdk bootstrap` を東京と `us-east-1` で実行します。CloudFormation の実行の権限は、管理者ではなく、このアプリが使うサービスに限った `happiness-photo-cfn-exec` にします。このアプリ専用の識別子 `hpphoto` とスタック `HappinessPhotoCDKToolkit` で作ります（下の「CDK の準備は専用の識別子で」）。使う CDK の版は `infra/package.json` と同じ `2.1151.0` に固定しています。
 4. イベントの鍵がまだなければ、乱数で作って SSM の `/happiness-photo/event-key` に暗号化して保存します（画面には出しません）。
 5. 予算アラートの宛先を SSM の `/happiness-photo/budget-email` に保存します。
 6. GitHub の変数に入れる値を表示します。
 
 何度実行しても同じ結果になります（すでにあるものは作りません。鍵も変えません）。
+
+### CDK の準備は専用の識別子で
+
+CDK の準備（`cdk bootstrap`）は、ふつうはアカウントに1つの `CDKToolkit`（識別子 `hnb659fds`）を作り、ほかの CDK アプリと共有します。
+このアプリは、それを上書きしないように、専用の識別子 `hpphoto` とスタック `HappinessPhotoCDKToolkit` で準備します。
+
+- 識別子は `infra/cdk.json` の `@aws-cdk/core:bootstrapQualifier`、スタック名は同じファイルの `toolkitStackName` にあります（`infra/config.js` にも同じ値）。
+- CDK が使うロールと S3 は `cdk-hpphoto-*`、版の SSM は `/cdk-bootstrap/hpphoto/version` になります。
+- 配る用のロール `happiness-photo-github-deploy` が借りられるのは `cdk-hpphoto-*` のロールだけです。アカウントに `CDKToolkit` があっても、触れません。
+
+### 予算アラートの宛先の流れ
+
+宛先のメールアドレスはリポジトリにも GitHub にも書きません。
+
+1. `setup.sh` が SSM の `/happiness-photo/budget-email`（標準の文字列）に入れます。
+2. 「AWS に配る」が、配る用のロールで SSM から読みます（このロールが読めるのは、このパラメータ1つだけ）。値は `::add-mask::` でログに出しません。
+3. `cdk deploy` に `-c budgetEmail=...` で渡し、AWS Budgets の宛先になります。
+
+`budgetEmail` がないと、合成（`cdk synth`、`cdk deploy`）は分かる言葉で止まります。
 
 ## GitHub の変数（3つ）
 
@@ -98,7 +118,7 @@ GitHub の Secrets には何も入れません。AWS のアクセスキーはど
 `main` にマージすると、ワークフロー「AWS に配る」が動きます。1本ずつ動き、あとから来たものは前のものが終わるまで待ちます。
 
 1. テスト（`npm test`、`server/` の行カバレッジ 80% 以上、CDK のテスト）。失敗したらここで止まり、AWS は何も変わりません。
-2. OIDC で配る用のロールを借りて AWS に入ります。
+2. OIDC で配る用のロールを借りて AWS に入り、予算アラートの宛先を SSM から読みます（ログには出しません）。
 3. Lambda の荷物を作ります（`node scripts/build-lambda.js`）。
 4. 部品（`public/js`、`public/css`、face-api の `dist` と `model`）を部品の S3 に書きます。上書きと追加だけで、古いファイルは消しません。
 5. 3つのスタックを配ります（`cdk deploy`）。失敗したら CloudFormation が自動で前の状態に戻します。
@@ -168,7 +188,7 @@ AWS には入らずに、テンプレートを作ってテストできます。
 ```bash
 npm ci --prefix infra
 node --test infra/test/stacks.test.js
-cd infra && npx cdk synth --quiet -c account=123456789012 -c hostedZoneId=Z0123456789TESTZONE -c lambdaBuildDir=test/fixtures/lambda
+cd infra && npx cdk synth --quiet -c account=123456789012 -c hostedZoneId=Z0123456789TESTZONE -c budgetEmail=budget@example.com -c lambdaBuildDir=test/fixtures/lambda
 ```
 
 ## 費用の目安（月）

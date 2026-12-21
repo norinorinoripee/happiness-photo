@@ -6,10 +6,19 @@ import { CertStack } from './cert-stack.js';
 import { DataStack } from './data-stack.js';
 import { AppStack } from './app-stack.js';
 
-export function buildStacks(app, { account, hostedZoneId, lambdaBuildDir }) {
+// メールアドレスの形（setup.sh の確かめと同じ）
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+export function buildStacks(app, { account, hostedZoneId, lambdaBuildDir, budgetEmail }) {
   if (!account) throw new Error('buildStacks: account がありません');
   if (!hostedZoneId) throw new Error('buildStacks: hostedZoneId がありません');
   if (!lambdaBuildDir) throw new Error('buildStacks: lambdaBuildDir がありません');
+  if (!budgetEmail) {
+    throw new Error('buildStacks: 予算アラートの宛先 budgetEmail がありません。-c budgetEmail=<アドレス> で渡してください（infra/README.md）。');
+  }
+  if (!EMAIL_PATTERN.test(budgetEmail)) {
+    throw new Error('buildStacks: 予算アラートの宛先 budgetEmail がメールアドレスの形ではありません。');
+  }
 
   const hostedZone = { hostedZoneId, zoneName: config.hostedZoneName };
 
@@ -35,6 +44,7 @@ export function buildStacks(app, { account, hostedZoneId, lambdaBuildDir }) {
     photosBucket: data.photosBucket,
     table: data.table,
     lambdaBuildDir,
+    budgetEmail,
     description: 'happiness-photo: CloudFront, API, Lambda, budget',
   });
   appStack.addStackDependency(cert);
