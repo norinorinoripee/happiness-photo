@@ -48,4 +48,14 @@ node --test --experimental-test-coverage --test-coverage-include='server/**' --t
 - 画像は1周目のテストと同じ最小の JPEG（`FF D8 FF ... FF D9`）を使う。大きさの境目のテストは、先頭を JPEG にした 4MB ちょうど・4MB+1 バイトのバッファを作る。
 - 鍵はテスト専用の値（`test-key-0123456789abcdef`）。本物の鍵は使わない。
 - 手元の置き場のテストは、1周目と同じく一時フォルダを作り、終わったら消す。
-- CDK のテストは、文脈の値 `hostedZoneId` と `account` にテスト用の値を入れて合成する。
+- CDK のテストは、文脈の値 `hostedZoneId`、`account`、`budgetEmail`（`budget@example.com`）にテスト用の値を入れて合成する。
+
+## Part C（最初の配布の前の直し）の確かめ
+
+```bash
+node --test infra/test/stacks.test.js
+```
+
+```bash
+bash -n infra/bootstrap/setup.sh
+```

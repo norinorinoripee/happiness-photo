@@ -9,13 +9,13 @@ Approve the code plan?
 
 - Builds: AWS の構成（CDK の3スタックと最初の準備のスクリプト）、Lambda の入口、S3 と DynamoDB の置き場、GitHub Actions の2つのワークフロー
 - Touches: `infra/`（新しい）、`server/lambda.js`・`server/aws-store.js`（新しい）、`server/app.js`・`server/store.js`（直す）、`scripts/build-lambda.js`（新しい）、`.github/workflows/test.yml`・`deploy-aws.yml`（新しい）、`package...
-- Tests: 単体と結合のテスト 約 35 件（Lambda の入口 7、AWS の置き場 9、アプリの追加 7、手元の置き場の変更 3、CDK のテンプレート 9）。`server/` の行カバレッジ 80% 以上
+- Tests: 単体と結合のテスト 約 38 件（Lambda の入口 7、AWS の置き場 9、アプリの追加 7、手元の置き場の変更 3、CDK のテンプレート 13）。`server/` の行カバレッジ 80% 以上。Part C（Step 20〜24）で、最初の配布の前に R-01（予算の宛先の権限）と R-02（CDK の準備を専用の識別子 `hpphoto` に）を直す
 
 Full plan: aidlc/spaces/default/intents/261216-aws-deploy/construction/code-generation/code-generation-plan.md
 Test instructions: aidlc/spaces/default/intents/261216-aws-deploy/construction/code-generation/unit-test-instructions.md
 
-[Approval Fingerprint]: sha256:v3:06f890d6acd5c352343d5181f7fa7abb7703743371ba0bd8b67a2acd59565a88
-[Planned Source]: 301f4f4604a42c80474abf30cb145e780088d5d2a3036f62c69816558fd9ca3a
+[Approval Fingerprint]: sha256:v3:25609342c1743bbb9af7fb52fba68f8e622b4d5de954415c6428260c4826750a
+[Planned Source]: bd4b501b269430344a367bae540d956c1801a967504e8642c27c519e7374f5fb
 
 - A. Approve Plan
 - B. Request Changes
