@@ -14,7 +14,7 @@
 
 起動：`main` への push、`workflow_dispatch`（`ref` に配るコミットを入れられる。空なら `main` の最新）。
 
-権限：`contents: read`、`id-token: write`（OIDC の証明をもらうため）。秘密の値（Secrets）は使わない。
+権限：`contents: read`、`id-token: write`（OIDC の証明をもらうため）。Secrets はアカウントの番号だけに使う（ログで伏せるため）。AWS のアクセスキーは使わない。
 
 同時に動かさない：`concurrency: { group: deploy-production, cancel-in-progress: false }`（NFR3.7）。
 
@@ -22,9 +22,9 @@
 |---|---|---|---|
 | 1 | テスト | `test.yml` を `workflow_call` で呼ぶ（`ref` のコミットで） | 配らない |
 | 2 | 配るコミットを記録 | コミットのハッシュをログと実行の概要に出す（NFR6.5） | — |
-| 3 | GitHub の変数を確かめる | `AWS_ACCOUNT_ID`、`AWS_DEPLOY_ROLE_ARN`、`HOSTED_ZONE_ID` がなければ止める | AWS には何もしない |
+| 3 | GitHub の Secrets と変数を確かめる | Secrets の `AWS_ACCOUNT_ID` が12桁の数字だけでないとき、変数 `HOSTED_ZONE_ID` がないときに止める | AWS には何もしない |
 | 4 | 依存を入れる | `npm ci`、`npm ci --prefix infra` | 止まる |
-| 5 | AWS に入る | `aws-actions/configure-aws-credentials@v4`（OIDC、ロール `AWS_DEPLOY_ROLE_ARN`、セッション名に実行の番号） | 止まる（ロールの信頼の設定を確かめる） |
+| 5 | AWS に入る | `aws-actions/configure-aws-credentials@v4`（OIDC、ロールの ARN は Secrets のアカウントの番号から組み立てる、`mask-aws-account-id: true`、セッション名に実行の番号） | 止まる（ロールの信頼の設定を確かめる） |
 | 6 | 予算アラートの宛先を読む | SSM の `/happiness-photo/budget-email` を配る用のロールで読み、ログに出ないように伏せて（`::add-mask::`）、CDK に `-c budgetEmail` で渡す（Code Generation の R-01 の直し） | 止まる（`setup.sh` を実行したか確かめる） |
 | 7 | Lambda の荷物 | `node scripts/build-lambda.js` | 止まる |
 | 8 | 初回かどうか | `HappinessPhotoApp` の出力 `AssetsBucketName` があるか | — |
@@ -40,7 +40,8 @@
 
 | 名前 | 置き場 | 作る人 |
 |---|---|---|
-| `AWS_ACCOUNT_ID`、`AWS_DEPLOY_ROLE_ARN`、`HOSTED_ZONE_ID` | GitHub の Variables | 本人（`setup.sh` が値を表示する） |
+| `AWS_ACCOUNT_ID` | GitHub の Secrets（公開のログに出さないため。2026-12-24 に変数から移した） | 本人（`setup.sh` が値を表示する） |
+| `HOSTED_ZONE_ID` | GitHub の Variables | 本人（`setup.sh` が値を表示する） |
 | `/happiness-photo/event-key`（SecureString） | AWS の SSM | `setup.sh` |
 | `/happiness-photo/budget-email` | AWS の SSM | `setup.sh`（本人がメールを入れる）。読むのは配る用のロール |
 | CDK の準備（スタック `HappinessPhotoCDKToolkit`、識別子 `hpphoto`） | AWS の東京と `us-east-1` | `setup.sh`。ほかの CDK アプリの準備とは別に作る（Code Generation の R-02 の直し） |

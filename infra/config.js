@@ -4,7 +4,7 @@
 
 export const config = {
   // GitHub のリポジトリ（OIDC の信頼の条件で使う。infra/bootstrap/github-oidc.yaml と同じ値）
-  githubRepo: 'nrhk-ist/happiness-photo',
+  githubRepo: 'norinorinoripee@70462449/happiness-photo@1498812830',
   // 公開の URL のドメインと、既存の Route 53 のホストゾーン
   domainName: 'photo.ntalab.foo',
   hostedZoneName: 'ntalab.foo',

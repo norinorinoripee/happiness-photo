@@ -2,11 +2,11 @@
 # 幸せ度フォトの最初の準備（FR4.1、NFR4.3、NFR4.7、NFR4.8、NFR6.4）
 # 本人が AWS CloudShell で一度だけ実行する（何度実行しても同じ結果になる。すでにあるものは作らない）:
 #
-#   curl -fsSL https://raw.githubusercontent.com/nrhk-ist/happiness-photo/main/infra/bootstrap/setup.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/norinorinoripee/happiness-photo/main/infra/bootstrap/setup.sh | bash
 #
 # ブランチのものを使うときは、URL の main をブランチ名にして、REF も渡す:
 #
-#   curl -fsSL https://raw.githubusercontent.com/nrhk-ist/happiness-photo/<ブランチ>/infra/bootstrap/setup.sh | REF=<ブランチ> bash
+#   curl -fsSL https://raw.githubusercontent.com/norinorinoripee/happiness-photo/<ブランチ>/infra/bootstrap/setup.sh | REF=<ブランチ> bash
 #
 # 環境変数（なくてよい）:
 #   REF           github-oidc.yaml を読むブランチ（初期値 main）
@@ -20,11 +20,14 @@
 #      アカウントに共通の CDKToolkit（識別子 hnb659fds）には触れない
 #   4. イベントの鍵がなければ作って SSM に SecureString で保存する（値は画面に出さない）
 #   5. 予算アラートの宛先のメールを SSM に保存する
-#   6. GitHub の変数に入れる値を表示する
+#   6. GitHub に入れる値を表示する
 #   7. 鍵入りの QR ページの URL を見るコマンドを案内する
 set -euo pipefail
 
-REPO="nrhk-ist/happiness-photo"
+REPO="norinorinoripee/happiness-photo"
+# GitHub が OIDC で名乗る名前（持ち主@ID/リポジトリ@ID）。2026年7月以降に作った・移したリポジトリは番号つきになる。
+# リポジトリの持ち主や名前を変えたら、ここと infra/config.js、github-oidc.yaml を直して、setup.sh をもう一度実行する
+OIDC_REPO="norinorinoripee@70462449/happiness-photo@1498812830"
 REF="${REF:-main}"
 REGION="ap-northeast-1"
 CERT_REGION="us-east-1"
@@ -112,7 +115,7 @@ aws cloudformation deploy --region "$REGION" --stack-name "$OIDC_STACK" \
   --no-fail-on-empty-changeset \
   --tags Project=happiness-photo \
   --parameter-overrides \
-    "GitHubRepo=${REPO}" \
+    "GitHubRepo=${OIDC_REPO}" \
     "HostedZoneId=${ZONE_ID}" \
     "CreateOidcProvider=${CREATE_PROVIDER}" \
     "ExistingOidcProviderArn=${EXISTING_PROVIDER_ARN}"
@@ -121,7 +124,6 @@ stack_output() {
   aws cloudformation describe-stacks --region "$REGION" --stack-name "$OIDC_STACK" \
     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
 }
-DEPLOY_ROLE_ARN="$(stack_output DeployRoleArn)"
 EXEC_POLICY_ARN="$(stack_output CfnExecPolicyArn)"
 
 # ---- 3. cdk bootstrap ----
@@ -169,12 +171,11 @@ else
   printf '宛先を保存しました。\n'
 fi
 
-# ---- 6. GitHub の変数 ----
-step "6. GitHub の変数に入れる値（リポジトリの Settings → Secrets and variables → Actions → Variables）"
-printf '  AWS_ACCOUNT_ID       %s\n' "$ACCOUNT_ID"
-printf '  AWS_DEPLOY_ROLE_ARN  %s\n' "$DEPLOY_ROLE_ARN"
-printf '  HOSTED_ZONE_ID       %s\n' "$ZONE_ID"
-printf '（どれも秘密の値ではありません。Secrets ではなく Variables に入れてください）\n'
+# ---- 6. GitHub に入れる値 ----
+step "6. GitHub に入れる値（リポジトリの Settings → Secrets and variables → Actions）"
+printf '  Secrets のタブ    AWS_ACCOUNT_ID  %s\n' "$ACCOUNT_ID"
+printf '  Variables のタブ  HOSTED_ZONE_ID  %s\n' "$ZONE_ID"
+printf '（アカウントの番号は、公開のログに出ないように必ず Secrets に入れてください。変数には入れません）\n'
 
 # ---- 7. QR ページの URL ----
 step "7. 配り終わったら、QR ページの URL（鍵入り）は次のコマンドで表示できます"
