@@ -2,6 +2,7 @@
 // 流れ: 撮影 → 長い辺 1280px に縮める → 顔を判定 → 点数と光り方を表示 → サーバーへ送る
 import { happinessScore } from './scoring.js';
 import { pickTier } from './glow.js';
+import { createEffects, prefersReducedMotion } from './effects.js';
 
 const MAX_SIDE = 1280;
 const JPEG_QUALITY = 0.85;
@@ -33,6 +34,7 @@ let faceapi = null;
 let modelPromise = null;
 let pending = null; // 送れなかった写真 { team, score, image }
 let busy = false;
+const effects = createEffects();
 
 function say(text, kind = 'info') {
   el.message.textContent = text;
@@ -114,23 +116,56 @@ async function detectFaces(canvas) {
   return results.map((r) => ({ happy: r.expressions.happy }));
 }
 
-function applyGlow(frame, tier) {
+// 光を消して、点数が決まるのを待つ見た目にする
+function resetGlow(frame) {
   for (const c of [...frame.classList]) if (c.startsWith('glow-level-')) frame.classList.remove(c);
+  frame.classList.add('glow-wait');
+}
+
+function applyGlow(frame, tier) {
+  resetGlow(frame);
+  void frame.offsetWidth; // 同じ段階が続いても、光の動きを最初から始める
+  frame.classList.remove('glow-wait');
   const level = tier ? Number(tier.level) || 0 : 0;
   frame.classList.add(`glow-level-${level}`);
   frame.style.setProperty('--glow-color', tier && tier.color ? tier.color : 'transparent');
 }
 
+// 写真と点数を画面の中に入れる。写真の高さが決まってから動かす。
+async function scrollToResult() {
+  try {
+    await el.photo.decode();
+  } catch {
+    // 写真の用意を待てなくても、そのまま動かす
+  }
+  try {
+    el.result.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  } catch (err) {
+    console.error('結果の場所へ動けませんでした:', err);
+  }
+}
+
+// 演出の終わりは待たない（送信はすぐ始まる）
 function showResult(imageUrl, score) {
   const tier = pickTier(score, config ? config.tiers : []);
   el.photo.src = imageUrl;
-  el.score.textContent = String(score);
-  el.tier.textContent = tier ? tier.label : '';
-  applyGlow(el.frame, tier);
+  el.tier.textContent = '';
+  resetGlow(el.frame);
   el.result.hidden = false;
+  scrollToResult();
+  effects.reveal({
+    scoreEl: el.score,
+    score,
+    level: tier ? tier.level : 0,
+    onReveal: () => {
+      el.tier.textContent = tier ? tier.label : '';
+      applyGlow(el.frame, tier);
+    },
+  });
 }
 
 function hideResult() {
+  effects.stop();
   el.result.hidden = true;
   el.photo.removeAttribute('src');
 }
@@ -173,6 +208,7 @@ async function trySend() {
 }
 
 async function handleFile(file) {
+  effects.stop(); // 前の写真の夜空や花火を残さない
   setBusy(true);
   try {
     if (!config) {

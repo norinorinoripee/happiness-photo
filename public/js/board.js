@@ -1,8 +1,13 @@
 // 中央端末ページ（FR4、FR4.1、NFR1、NFR2）
-// 3秒ごとに新しい写真を問い合わせ、一覧の先頭に足す。操作はいらない。
+// 3秒ごとに新しい写真を問い合わせ、1枚ずつ大きく出してから一覧の先頭に足す。操作はいらない。
 import { pickTier } from './glow.js';
+import { createBoardFeed } from './board-feed.js';
+import { createEffects } from './effects.js';
 
 const POLL_MS = 3000;
+const PRELOAD_MS = 1000; // 大きく出す前に、写真の読み込みを待つ長さの上限
+const LEAVE_MS = 300; // 大きな表示が消えていく長さ（app.css の board-show-leave と同じ）
+const COUNT_MS = 700; // 大きな表示での数え上げの長さの上限
 
 const match = location.pathname.match(/^\/e\/([^/]+)\/board\/?$/);
 const key = match ? match[1] : '';
@@ -13,48 +18,145 @@ const status = document.getElementById('board-status');
 
 let config = null; // { teams, tiers }
 let lastId = 0;
-let count = 0;
+let count = 0; // 一覧に並べた枚数
+const effects = createEffects();
+const feed = createBoardFeed({ show: showBig, add: addToList });
 
 function teamName(id) {
   const t = config && config.teams.find((x) => x.id === id);
   return t ? t.name : `チーム${id}`;
 }
 
-function renderItem(photo) {
+function photoUrl(photo) {
+  return `${apiBase}/photos/${photo.id}.jpg`;
+}
+
+function tierOf(photo) {
   const tier = pickTier(photo.score, config ? config.tiers : []);
-  const level = tier ? Number(tier.level) || 0 : 0;
+  return {
+    level: tier ? Number(tier.level) || 0 : 0,
+    label: tier && tier.label ? tier.label : '',
+    color: tier && tier.color ? tier.color : 'transparent',
+  };
+}
+
+function textElement(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function renderItem(photo) {
+  const tier = tierOf(photo);
 
   const li = document.createElement('li');
   li.className = 'board-item';
   li.setAttribute('data-testid', 'board-item');
 
+  // 写真が増えても重くならないように、一覧の光は動かさない（glow-still）
   const frame = document.createElement('div');
-  frame.className = `photo-frame glow glow-level-${level}`;
-  frame.style.setProperty('--glow-color', tier && tier.color ? tier.color : 'transparent');
+  frame.className = `photo-frame glow glow-still glow-level-${tier.level}`;
+  frame.style.setProperty('--glow-color', tier.color);
   const img = document.createElement('img');
-  img.src = `${apiBase}/photos/${photo.id}.jpg`;
+  img.src = photoUrl(photo);
   img.alt = `${teamName(photo.team)} の しゃしん`;
   img.loading = 'lazy';
   frame.appendChild(img);
 
   const caption = document.createElement('p');
   caption.className = 'board-caption';
-  const name = document.createElement('span');
-  name.className = 'board-team';
-  name.textContent = teamName(photo.team);
-  const score = document.createElement('span');
-  score.className = 'board-score';
-  score.textContent = `${photo.score} てん`;
-  caption.append(name, score);
-  if (tier && tier.label) {
-    const label = document.createElement('span');
-    label.className = 'board-tier';
-    label.textContent = tier.label;
-    caption.append(label);
-  }
+  caption.append(
+    textElement('span', 'board-team', teamName(photo.team)),
+    textElement('span', 'board-score', `${photo.score} てん`),
+  );
+  if (tier.label) caption.append(textElement('span', 'board-tier', tier.label));
 
   li.append(frame, caption);
   return li;
+}
+
+function updateStatus() {
+  status.textContent = count === 0 ? 'しゃしんを まっているよ…' : `いままでの しゃしん: ${count} まい`;
+}
+
+function addToList(photo) {
+  list.prepend(renderItem(photo));
+  count += 1;
+  // 通信できないことを知らせている間は、その文を残す
+  if (status.dataset.kind !== 'warn') updateStatus();
+}
+
+// 大きな表示の部品を作る（FR2）。写真が読めなければ、名前と点数だけを出す。
+function createBigView(photo) {
+  const layer = document.createElement('div');
+  layer.className = 'board-show';
+  layer.setAttribute('data-testid', 'board-show');
+  layer.setAttribute('aria-hidden', 'true'); // 同じ内容がすぐ一覧に並ぶ
+
+  const frame = document.createElement('div');
+  frame.className = 'photo-frame glow glow-wait';
+  const image = new Image();
+  image.alt = '';
+  const ready = new Promise((resolve) => {
+    image.onload = () => {
+      layer.style.setProperty('--photo-ratio', String(image.naturalWidth / image.naturalHeight));
+      resolve();
+    };
+    image.onerror = () => {
+      console.error(`写真を読めませんでした: ${photo.id}`);
+      frame.hidden = true;
+      resolve();
+    };
+  });
+  image.src = photoUrl(photo);
+  frame.append(image);
+
+  const score = textElement('p', 'board-show-score', '0');
+  const label = textElement('p', 'board-show-tier', '');
+  const text = document.createElement('div');
+  text.className = 'board-show-text';
+  text.append(
+    textElement('p', 'board-show-team', teamName(photo.team)),
+    score,
+    textElement('p', 'board-show-unit', 'てん'),
+    label,
+  );
+  layer.append(frame, text);
+  return { layer, frame, score, label, ready };
+}
+
+// 新しい写真を ms の間だけ画面いっぱいに出し、スマホと同じ段階の演出をする（FR2、FR4.1）
+async function showBig(photo, ms) {
+  const tier = tierOf(photo);
+  const view = createBigView(photo);
+  await Promise.race([view.ready, wait(PRELOAD_MS)]);
+  try {
+    document.body.append(view.layer);
+    const countMs = Math.min(COUNT_MS, ms * 0.2);
+    effects.reveal({
+      scoreEl: view.score,
+      score: photo.score,
+      level: tier.level,
+      countMs,
+      decorationMs: ms - countMs - LEAVE_MS,
+      host: view.layer,
+      onReveal: () => {
+        view.label.textContent = tier.label;
+        view.frame.style.setProperty('--glow-color', tier.color);
+        view.frame.classList.remove('glow-wait');
+        view.frame.classList.add(`glow-level-${tier.level}`);
+      },
+    });
+    await wait(ms - LEAVE_MS);
+    view.layer.classList.add('is-leaving');
+    await wait(LEAVE_MS);
+  } finally {
+    effects.stop();
+    view.layer.remove();
+  }
 }
 
 async function loadConfig() {
@@ -71,13 +173,10 @@ async function poll() {
     const res = await fetch(`${apiBase}/photos?after=${lastId}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`photos ${res.status}`);
     const { photos } = await res.json();
-    const sorted = [...photos].sort((a, b) => a.id - b.id);
-    for (const photo of sorted) {
-      list.prepend(renderItem(photo));
-      lastId = Math.max(lastId, photo.id);
-      count += 1;
-    }
-    status.textContent = count === 0 ? 'しゃしんを まっているよ…' : `いままでの しゃしん: ${count} まい`;
+    // 受け取った時点で進めるので、大きく出している間に同じ写真をもう一度取りに行かない
+    for (const photo of photos) lastId = Math.max(lastId, photo.id);
+    feed.receive(photos);
+    updateStatus();
     status.dataset.kind = 'info';
   } catch (err) {
     // 通信に失敗しても、次の問い合わせを続ける

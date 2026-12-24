@@ -16,6 +16,14 @@ test('FR3: 点数に合う段階が選ばれる（境目の点数も含む）', 
   }
 });
 
+test('FR1.3: 0点と39点は「ほんのり」で、透明でも灰色でもない色で光る', () => {
+  for (const score of [0, 39]) {
+    const tier = pickTier(score, tiers);
+    assert.equal(tier.label, 'ほんのり');
+    assert.equal(tier.color, '#ffc9a3');
+  }
+});
+
 test('FR3.1, FR4.1: 段階の一覧を変えると、選ばれる段階が変わる（並び順がばらばらでも正しく選ぶ）', () => {
   const changed = [
     { min: 80, label: 'すごい', color: '#f00', level: 2 },
