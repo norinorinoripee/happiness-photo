@@ -40,9 +40,11 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # リポジトリもログも公開なので、アカウントの番号は Secrets に置く（ログでは *** になる）。
+    # ロールの ARN にも番号が入るので、変数にはせず、ここで組み立てる
     env:
-      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
-      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_DEPLOY_ROLE_ARN: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/happiness-photo-github-deploy
       HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
     steps:
       - uses: actions/checkout@v4
@@ -54,14 +56,15 @@ jobs:
           echo "配るコミット: $(git rev-parse HEAD)"
           echo "### 配るコミット: \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: GitHub の変数を確かめる
+      - name: GitHub の Secrets と変数を確かめる
         run: |
-          missing=""
-          for name in AWS_ACCOUNT_ID AWS_DEPLOY_ROLE_ARN HOSTED_ZONE_ID; do
-            if [ -z "${!name}" ]; then missing="$missing $name"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::GitHub の変数がありません:$missing（infra/README.md の「GitHub の変数」）"
+          # 前後に空白などが混ざると、ログで番号が伏せられないことがある。12桁の数字だけでなければ先に進まない
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::GitHub の Secrets の AWS_ACCOUNT_ID がないか、12桁の数字だけになっていません（infra/README.md の「GitHub に入れる値」）"
+            exit 1
+          fi
+          if [ -z "$HOSTED_ZONE_ID" ]; then
+            echo "::error::GitHub の変数 HOSTED_ZONE_ID がありません（infra/README.md の「GitHub に入れる値」）"
             exit 1
           fi
 
@@ -80,7 +83,8 @@ jobs:
       - name: AWS に入る（OIDC）
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          mask-aws-account-id: true
           aws-region: ap-northeast-1
           role-session-name: happiness-photo-deploy-${{ github.run_id }}
 

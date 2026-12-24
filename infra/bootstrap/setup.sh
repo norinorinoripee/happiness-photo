@@ -20,7 +20,7 @@
 #      アカウントに共通の CDKToolkit（識別子 hnb659fds）には触れない
 #   4. イベントの鍵がなければ作って SSM に SecureString で保存する（値は画面に出さない）
 #   5. 予算アラートの宛先のメールを SSM に保存する
-#   6. GitHub の変数に入れる値を表示する
+#   6. GitHub に入れる値を表示する
 #   7. 鍵入りの QR ページの URL を見るコマンドを案内する
 set -euo pipefail
 
@@ -124,7 +124,6 @@ stack_output() {
   aws cloudformation describe-stacks --region "$REGION" --stack-name "$OIDC_STACK" \
     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
 }
-DEPLOY_ROLE_ARN="$(stack_output DeployRoleArn)"
 EXEC_POLICY_ARN="$(stack_output CfnExecPolicyArn)"
 
 # ---- 3. cdk bootstrap ----
@@ -172,12 +171,11 @@ else
   printf '宛先を保存しました。\n'
 fi
 
-# ---- 6. GitHub の変数 ----
-step "6. GitHub の変数に入れる値（リポジトリの Settings → Secrets and variables → Actions → Variables）"
-printf '  AWS_ACCOUNT_ID       %s\n' "$ACCOUNT_ID"
-printf '  AWS_DEPLOY_ROLE_ARN  %s\n' "$DEPLOY_ROLE_ARN"
-printf '  HOSTED_ZONE_ID       %s\n' "$ZONE_ID"
-printf '（どれも秘密の値ではありません。Secrets ではなく Variables に入れてください）\n'
+# ---- 6. GitHub に入れる値 ----
+step "6. GitHub に入れる値（リポジトリの Settings → Secrets and variables → Actions）"
+printf '  Secrets のタブ    AWS_ACCOUNT_ID  %s\n' "$ACCOUNT_ID"
+printf '  Variables のタブ  HOSTED_ZONE_ID  %s\n' "$ZONE_ID"
+printf '（アカウントの番号は、公開のログに出ないように必ず Secrets に入れてください。変数には入れません）\n'
 
 # ---- 7. QR ページの URL ----
 step "7. 配り終わったら、QR ページの URL（鍵入り）は次のコマンドで表示できます"

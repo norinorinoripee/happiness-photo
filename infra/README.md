@@ -70,7 +70,7 @@ flowchart LR
 3. `cdk bootstrap` を東京と `us-east-1` で実行します。CloudFormation の実行の権限は、管理者ではなく、このアプリが使うサービスに限った `happiness-photo-cfn-exec` にします。このアプリ専用の識別子 `hpphoto` とスタック `HappinessPhotoCDKToolkit` で作ります（下の「CDK の準備は専用の識別子で」）。使う CDK の版は `infra/package.json` と同じ `2.1151.0` に固定しています。
 4. イベントの鍵がまだなければ、乱数で作って SSM の `/happiness-photo/event-key` に暗号化して保存します（画面には出しません）。
 5. 予算アラートの宛先を SSM の `/happiness-photo/budget-email` に保存します。
-6. GitHub の変数に入れる値を表示します。
+6. GitHub に入れる値を表示します。
 
 何度実行しても同じ結果になります（すでにあるものは作りません。鍵も変えません）。
 
@@ -93,17 +93,18 @@ CDK の準備（`cdk bootstrap`）は、ふつうはアカウントに1つの `C
 
 `budgetEmail` がないと、合成（`cdk synth`、`cdk deploy`）は分かる言葉で止まります。
 
-## GitHub の変数（3つ）
+## GitHub に入れる値（2つ）
 
-リポジトリの Settings → Secrets and variables → Actions → **Variables** に入れます。どれも秘密の値ではないので、Secrets ではなく Variables です。値は `setup.sh` の最後に表示されます。
+リポジトリの Settings → Secrets and variables → Actions に入れます。値は `setup.sh` の最後に表示されます。
 
-| 名前 | 中身 |
-|---|---|
-| `AWS_ACCOUNT_ID` | AWS アカウントの番号 |
-| `AWS_DEPLOY_ROLE_ARN` | 配る用のロールの ARN（`arn:aws:iam::<番号>:role/happiness-photo-github-deploy`） |
-| `HOSTED_ZONE_ID` | Route 53 の `ntalab.foo` のホストゾーンの ID |
+| 名前 | 置き場 | 中身 |
+|---|---|---|
+| `AWS_ACCOUNT_ID` | **Secrets** | AWS アカウントの番号（12桁の数字だけ。空白や改行を入れない） |
+| `HOSTED_ZONE_ID` | Variables | Route 53 の `ntalab.foo` のホストゾーンの ID |
 
-GitHub の Secrets には何も入れません。AWS のアクセスキーはどこにも作りません。
+リポジトリも Actions のログも公開です。アカウントの番号を Variables に入れるとログにそのまま出るので、Secrets に入れます（ログでは `***` になります）。
+配る用のロールの ARN にも番号が入っているので、値としては入れず、`deploy-aws.yml` が Secrets から組み立てます。
+AWS のアクセスキーはどこにも作りません。
 
 ## リポジトリの持ち主や名前を変えたとき
 

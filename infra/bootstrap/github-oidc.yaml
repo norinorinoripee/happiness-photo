@@ -205,7 +205,7 @@ Resources:
 
 Outputs:
   DeployRoleArn:
-    Description: GitHub の変数 AWS_DEPLOY_ROLE_ARN に入れる値
+    Description: 配る用のロールの ARN（deploy-aws.yml は、Secrets のアカウントの番号から同じ ARN を組み立てる）
     Value: !GetAtt DeployRole.Arn
   CfnExecPolicyArn:
     Description: cdk bootstrap の --cloudformation-execution-policies に渡す値
