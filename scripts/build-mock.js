@@ -36,7 +36,7 @@ const JS_PATCHES = {
   'board.js': [
     ['const match = location.pathname.match(/^\\/e\\/([^/]+)\\/board\\/?$/);', "const match = ['', 'mock'];"],
     ['const apiBase = `/api/e/${key}`;', 'const apiBase = `./api/e/${key}`;'],
-    ['img.src = `${apiBase}/photos/${photo.id}.jpg`;', 'img.src = photo.image;'],
+    ['return `${apiBase}/photos/${photo.id}.jpg`;', 'return photo.image;'],
   ],
   'qr.js': [
     ['const match = location.pathname.match(/^\\/e\\/([^/]+)\\/qr\\/?$/);', "const match = ['', 'mock'];"],
@@ -65,7 +65,7 @@ async function main() {
   await mkdir(path.join(OUT, 'vendor', 'face-api', 'dist'), { recursive: true });
 
   await cp(path.join(ROOT, 'public', 'css'), path.join(OUT, 'static', 'css'), { recursive: true });
-  for (const file of ['glow.js', 'scoring.js', 'team.js', 'board.js', 'qr.js']) {
+  for (const file of ['glow.js', 'scoring.js', 'effects.js', 'board-feed.js', 'team.js', 'board.js', 'qr.js']) {
     let js = await readFile(path.join(ROOT, 'public', 'js', file), 'utf8');
     if (JS_PATCHES[file]) js = replaceExact(js, file, JS_PATCHES[file]);
     await writeFile(path.join(OUT, 'static', 'js', file), js);

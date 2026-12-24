@@ -53,6 +53,7 @@ main { padding: 12px 16px 32px; }
   padding: 10px 14px;
   border-radius: var(--radius);
   background: var(--sub);
+  color: var(--ink); /* 夜空の間も、明るい背景の上なので濃い文字のまま */
   font-size: 1.15rem;
   text-align: center;
 }
@@ -69,9 +70,23 @@ main { padding: 12px 16px 32px; }
   line-height: 0;
 }
 .photo-frame img { width: 100%; height: auto; display: block; }
-.score-line { font-size: 1.4rem; margin: 14px 0 0; }
-.score { font-size: 3rem; font-weight: bold; color: var(--accent); }
-.tier-label { font-size: 1.4rem; margin: 0; font-weight: bold; }
+/* 撮影ページ: 縦長の写真でも点数が一緒に見えるように、高さに上限を付ける。枠は写真に合わせて縮む */
+.result { scroll-margin-top: 24px; }
+.result .photo-frame { width: fit-content; max-width: 100%; margin: 0 auto; }
+.result .photo-frame img { width: auto; max-width: 100%; max-height: 52vh; }
+.score-line { font-size: 1.4rem; margin: 18px 0 0; line-height: 1.1; }
+.score {
+  display: inline-block;
+  min-width: 2ch;
+  font-size: 4.4rem;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  text-shadow: 0 3px 0 #fff, 3px 0 0 #fff, -3px 0 0 #fff, 0 -3px 0 #fff;
+}
+.tier-label { min-height: 1.5em; font-size: 1.7rem; line-height: 1.5; margin: 0; font-weight: bold; }
+/* 点数とボタンは、ハートと星（effect-front）より手前に出す */
+.score-line, .tier-label, .team-page .message, .actions { position: relative; z-index: 6; }
 
 /* ---- 中央端末ページ ---- */
 .board-header { text-align: center; }
@@ -88,7 +103,9 @@ main { padding: 12px 16px 32px; }
 }
 .board-item { text-align: center; }
 .board-caption {
-  margin: 10px 0 0;
+  position: relative; /* 写真の光より手前に出す */
+  z-index: 1;
+  margin: 18px 0 0;
   display: flex;
   justify-content: center;
   gap: 12px;
@@ -97,6 +114,49 @@ main { padding: 12px 16px 32px; }
 }
 .board-team { font-weight: bold; }
 .board-score { color: var(--accent); font-weight: bold; }
+
+/* 新しく届いた写真を大きく出す表示（FR2）。--photo-ratio は写真の 幅÷高さ（board.js が入れる） */
+.board-show {
+  --photo-ratio: 1.333;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5vw;
+  padding: 4vmin;
+  background: rgba(42, 27, 16, 0.86);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+  animation: board-show-enter 0.25s ease-out;
+}
+.board-show.is-leaving { animation: board-show-leave 0.3s ease-in forwards; }
+.board-show .photo-frame { flex: none; }
+.board-show .photo-frame img { width: min(56vw, calc(78vh * var(--photo-ratio))); }
+.board-show-text { position: relative; z-index: 6; min-width: 22vw; }
+.board-show-text p { margin: 0; font-weight: bold; line-height: 1.2; }
+.board-show-team { font-size: 6vmin; }
+.board-show .board-show-score {
+  font-size: 24vmin;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: #ffd23f;
+}
+.board-show-unit { font-size: 5vmin; }
+.board-show .board-show-tier { min-height: 1.2em; margin-top: 1.5vmin; font-size: 7vmin; }
+
+@media (orientation: portrait) {
+  .board-show { flex-direction: column; gap: 4vh; }
+  .board-show .photo-frame img { width: min(84vw, calc(52vh * var(--photo-ratio))); }
+}
+
+@keyframes board-show-enter { from { opacity: 0; } }
+@keyframes board-show-leave { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .board-show, .board-show.is-leaving { animation: none; }
+}
 
 /* ---- QR ページ ---- */
 .qr-list {

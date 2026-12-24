@@ -1,6 +1,6 @@
 {
   "tiers": [
-    { "min": 0, "label": "光らない", "color": "#cccccc", "level": 0 },
+    { "min": 0, "label": "ほんのり", "color": "#ffc9a3", "level": 0 },
     { "min": 40, "label": "ふんわり", "color": "#ffd76e", "level": 1 },
     { "min": 70, "label": "きらきら", "color": "#ffb300", "level": 2 },
     { "min": 90, "label": "まぶしい", "color": "#ff4fa3", "level": 3 }
