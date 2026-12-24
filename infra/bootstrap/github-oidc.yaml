@@ -13,8 +13,8 @@ Description: happiness-photo - GitHub Actions OIDC provider, deploy role and Clo
 Parameters:
   GitHubRepo:
     Type: String
-    Default: nrhk-ist/happiness-photo
-    Description: 配る用のロールを借りられる GitHub のリポジトリ（owner/name）
+    Default: norinorinoripee@70462449/happiness-photo@1498812830
+    Description: 配る用のロールを借りられる GitHub のリポジトリ（OIDC で名乗る形。owner@owner の ID/name@リポジトリの ID）
   HostedZoneId:
     Type: String
     AllowedPattern: '^Z[A-Z0-9]+$'

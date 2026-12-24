@@ -51,13 +51,13 @@ flowchart LR
 2. 次の1行を貼って実行します。
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/nrhk-ist/happiness-photo/main/infra/bootstrap/setup.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/norinorinoripee/happiness-photo/main/infra/bootstrap/setup.sh | bash
    ```
 
    まだ `main` に `infra/bootstrap/` が入っていないときは、ブランチのものを使います（`<ブランチ>` を置きかえる）。
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/nrhk-ist/happiness-photo/<ブランチ>/infra/bootstrap/setup.sh | REF=<ブランチ> bash
+   curl -fsSL https://raw.githubusercontent.com/norinorinoripee/happiness-photo/<ブランチ>/infra/bootstrap/setup.sh | REF=<ブランチ> bash
    ```
 
 3. 途中で、予算アラート（月 3 ドル）を受け取るメールアドレスを聞かれるので、入れます。
@@ -104,6 +104,14 @@ CDK の準備（`cdk bootstrap`）は、ふつうはアカウントに1つの `C
 | `HOSTED_ZONE_ID` | Route 53 の `ntalab.foo` のホストゾーンの ID |
 
 GitHub の Secrets には何も入れません。AWS のアクセスキーはどこにも作りません。
+
+## リポジトリの持ち主や名前を変えたとき
+
+配る用のロールは、GitHub が OIDC で名乗る名前（`持ち主@持ち主のID/リポジトリ@リポジトリのID`）が一致したときだけ借りられます。変えたままにすると「AWS に入る（OIDC）」で止まります。
+
+1. `gh api repos/<持ち主>/<リポジトリ> --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"'` で新しい名前を調べます。
+2. `infra/bootstrap/setup.sh`（`REPO`、`OIDC_REPO`）、`infra/bootstrap/github-oidc.yaml`、`infra/config.js` の名前を直します。
+3. `setup.sh` をもう一度実行します。
 
 ## ブランチ保護
 

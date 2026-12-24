@@ -2,11 +2,11 @@
 # 幸せ度フォトの最初の準備（FR4.1、NFR4.3、NFR4.7、NFR4.8、NFR6.4）
 # 本人が AWS CloudShell で一度だけ実行する（何度実行しても同じ結果になる。すでにあるものは作らない）:
 #
-#   curl -fsSL https://raw.githubusercontent.com/nrhk-ist/happiness-photo/main/infra/bootstrap/setup.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/norinorinoripee/happiness-photo/main/infra/bootstrap/setup.sh | bash
 #
 # ブランチのものを使うときは、URL の main をブランチ名にして、REF も渡す:
 #
-#   curl -fsSL https://raw.githubusercontent.com/nrhk-ist/happiness-photo/<ブランチ>/infra/bootstrap/setup.sh | REF=<ブランチ> bash
+#   curl -fsSL https://raw.githubusercontent.com/norinorinoripee/happiness-photo/<ブランチ>/infra/bootstrap/setup.sh | REF=<ブランチ> bash
 #
 # 環境変数（なくてよい）:
 #   REF           github-oidc.yaml を読むブランチ（初期値 main）
@@ -24,7 +24,10 @@
 #   7. 鍵入りの QR ページの URL を見るコマンドを案内する
 set -euo pipefail
 
-REPO="nrhk-ist/happiness-photo"
+REPO="norinorinoripee/happiness-photo"
+# GitHub が OIDC で名乗る名前（持ち主@ID/リポジトリ@ID）。2026年7月以降に作った・移したリポジトリは番号つきになる。
+# リポジトリの持ち主や名前を変えたら、ここと infra/config.js、github-oidc.yaml を直して、setup.sh をもう一度実行する
+OIDC_REPO="norinorinoripee@70462449/happiness-photo@1498812830"
 REF="${REF:-main}"
 REGION="ap-northeast-1"
 CERT_REGION="us-east-1"
@@ -112,7 +115,7 @@ aws cloudformation deploy --region "$REGION" --stack-name "$OIDC_STACK" \
   --no-fail-on-empty-changeset \
   --tags Project=happiness-photo \
   --parameter-overrides \
-    "GitHubRepo=${REPO}" \
+    "GitHubRepo=${OIDC_REPO}" \
     "HostedZoneId=${ZONE_ID}" \
     "CreateOidcProvider=${CREATE_PROVIDER}" \
     "ExistingOidcProviderArn=${EXISTING_PROVIDER_ARN}"
