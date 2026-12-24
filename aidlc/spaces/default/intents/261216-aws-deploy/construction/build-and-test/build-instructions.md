@@ -34,13 +34,13 @@ npm run build:mock
 
 ## 構成のコードの確かめ（静的なチェック）
 
-CDK のテンプレートの合成（AWS に入らない。アカウントとホストゾーンはテスト用の値）：
+CDK のテンプレートの合成（AWS に入らない。アカウント、ホストゾーン、予算の宛先はテスト用の値）。`infra/` の中で実行する：
 
 ```bash
-npx --prefix infra cdk synth --quiet -c account=123456789012 -c hostedZoneId=Z0123456789TESTZONE
+npx cdk synth --quiet -c account=123456789012 -c hostedZoneId=Z0123456789TESTZONE -c budgetEmail=budget@example.com
 ```
 
-（`infra/` の中で実行するときは `npx cdk synth ...`。CI の `test.yml` は `lambdaBuildDir=test/fixtures/lambda` も付けて、荷物を作らずに合成する）
+（CI の `test.yml` は `lambdaBuildDir=test/fixtures/lambda` も付けて、荷物を作らずに合成する）
 
 準備のスクリプトの構文：
 
@@ -61,6 +61,7 @@ bash -n infra/bootstrap/setup.sh
 | 症状 | 原因と直し方 |
 |---|---|
 | `cdk synth` が `hostedZoneId` がないと止まる | `-c hostedZoneId=...` を付ける（本番では GitHub の変数 `HOSTED_ZONE_ID`） |
+| `cdk synth` が `budgetEmail` がないと止まる | `-c budgetEmail=...` を付ける（本番では `deploy-aws.yml` が SSM の `/happiness-photo/budget-email` から読んで渡す） |
 | `cdk synth` が Lambda の荷物がないと止まる | 先に `node scripts/build-lambda.js`、または `-c lambdaBuildDir=test/fixtures/lambda` |
 | CDK がお知らせの取得で待つ | `infra/cdk.json` で `notices: false`、`cli-telemetry: false` にしてある。外につながらない環境でも動く |
 | 「84 feature flags are not configured」と出る | CDK の情報の表示で、合成の失敗ではない |

@@ -1,6 +1,6 @@
 # テストの結果（Test Results）— AWS へのデプロイ
 
-実行日時：2026-12-20（UTC）、ブランチ `claude/sweet-volta-tib72a`、コミット `7e7d568` の上（記録のコミットを除く）。実行した場所：Node.js v22.23.5（Linux）。AWS と GitHub の上では動かしていない。
+実行日時：2026-12-24（UTC）、ブランチ `claude/sweet-volta-tib72a`、コミット `743a45e`（Code Generation の Part C の直しを含む）。実行した場所：Node.js v22.23.5（Linux）。AWS の上では動かしていない。1回目は 2026-12-20 にコミット `7e7d568` で行い、Part C でコードが変わったので、すべてのコマンドを動かし直した。
 
 ## ビルド
 
@@ -9,9 +9,9 @@
 | `npm ci` | 0 | 成功。本番の依存の脆弱性 0 件 |
 | `npm ci --prefix infra` | 0 | 成功。脆弱性 0 件 |
 | `node scripts/build-lambda.js` | 0 | 成功。「Lambda の荷物を作りました: .lambda-build/（board.html、qr.html、team.html）」、約 40MB |
-| `npx cdk synth --quiet -c account=123456789012 -c hostedZoneId=Z0123456789TESTZONE`（`infra/` の中で） | 0 | 成功。`HappinessPhotoCert`、`HappinessPhotoData`、`HappinessPhotoApp` を合成。「84 feature flags are not configured」は情報の表示 |
+| `npx cdk synth --quiet -c account=123456789012 -c hostedZoneId=Z0123456789TESTZONE -c budgetEmail=budget@example.com`（`infra/` の中で） | 0 | 成功。`HappinessPhotoCert`、`HappinessPhotoData`、`HappinessPhotoApp` を合成。「84 feature flags are not configured」は情報の表示 |
 | `bash -n infra/bootstrap/setup.sh` | 0 | 構文の誤りなし |
-| `npm audit --omit=dev` | 0 | 脆弱性 0 件 |
+| `npm audit --omit=dev --audit-level=high` | 0 | 脆弱性 0 件 |
 | `npm run build:mock` | 0 | 成功（Pages のモックが今までどおり作れる） |
 
 ## テスト
@@ -20,9 +20,9 @@
 |---|---|---|---|---|---|
 | `node --test test/lambda.test.js test/aws-store.test.js test/app.test.js test/store.test.js`（Code Generation の単体テストのコマンド） | 0 | 35 | 35 | 0 | 0 |
 | `npm test`（プロジェクト全体） | 0 | 42 | 42 | 0 | 0 |
-| `node --test infra/test/stacks.test.js` | 0 | 10 | 10 | 0 | 0 |
+| `node --test infra/test/stacks.test.js` | 0 | 13 | 13 | 0 | 0 |
 
-失敗したテストはない。PR #3 の GitHub Actions の「テスト」（`test.yml`）も、コミット `aa15b37`、`0f3cba1`、`94eab57`、`6e8a475` で成功している。
+失敗したテストはない。PR #3 の GitHub Actions の「テスト」（`test.yml`）も、同じコミット `743a45e` で成功している。
 
 ## カバレッジ（プロジェクト全体の下限）
 
@@ -52,7 +52,7 @@ node --test --experimental-test-coverage --test-coverage-include='server/**' --t
 |---|---|---|---|---|---|---|
 | NFR5.1 | nfr-requirements/tech-stack-decisions.md、Testing Contract | `server/` の行カバレッジ 80% 以上 | 95.73% | 上のカバレッジのコマンド（終了コード 0） | build-and-test | Met |
 | TC-CI | Testing Contract「Run the selected tests in CI before merge.」 | pull request で CI がテストを動かし、通ってからマージ | — | `aidlc-state.md` で ci-pipeline が `[ ]`（これから） | ci-pipeline | N/A（CI Pipeline, later in this plan, sets up CI to run these tests before merge） |
-| TC-VOL | Testing Contract（Standard） | 部品ごとに 5〜8 件、単体と結合 | Lambda の入口 7、AWS の置き場 9、アプリ 12、手元の置き場 7、CDK 10 | 上のテストの表 | build-and-test | Met |
+| TC-VOL | Testing Contract（Standard） | 部品ごとに 5〜8 件、単体と結合 | Lambda の入口 7、AWS の置き場 9、アプリ 12、手元の置き場 7、CDK 13（10 件に、Part C の直しを確かめる 3 件を足した） | 上のテストの表 | build-and-test | Met |
 | NFR2.1 | nfr-requirements/performance-requirements.md | 4MB ちょうどで 201、4MB+1 バイトで 400「4MB まで」、JSON 5.8MB | 2件とも期待どおり | `test/app.test.js`（Node） | build-and-test | Met |
 | NFR2.2 | performance-requirements.md | 413 などでも撮影ページが「もう一度 おくる」を出す | コードを読んで確かめた。ブラウザでは動かしていない | `code-summary.md` の Step 17、`public/js/team.js` | deployment-execution（30分テスト） | Unverified |
 | NFR2.4 | performance-requirements.md | 部品とモデルを Lambda を通さず CloudFront から配る | CloudFront の振り分けの合成を確かめた | `infra/test/stacks.test.js`（Node） | deployment-execution（本番で Lambda のログに出ないこと） | Unverified |
@@ -65,7 +65,7 @@ node --test --experimental-test-coverage --test-coverage-include='server/**' --t
 | NFR4.1 | security-requirements.md | 鍵が違えば 404 | 期待どおり | `test/app.test.js`、`test/lambda.test.js`（Node） | build-and-test | Met |
 | NFR4.2・NFR4.5・NFR4.6 | security-requirements.md | S3 を公開しない、HTTPS だけ・TLS 1.2 以上、鍵入りのパスをキャッシュしない | テンプレートで確かめた | `infra/test/stacks.test.js` | environment-provisioning（本番で 403、HTTP→HTTPS） | Unverified |
 | NFR4.3・NFR4.4 | security-requirements.md | 鍵は SSM、ログと返事に鍵が出ない | 期待どおり | `test/lambda.test.js`（Node） | build-and-test | Met |
-| NFR4.7・NFR4.8 | security-requirements.md | OIDC の `sub` を `main` に限る、権限は必要なものだけ | テンプレートで確かめた。実際に足りるかは本番で（Code Generation のレビューの R-01、R-02） | `infra/test/stacks.test.js` | environment-provisioning | Unverified |
+| NFR4.7・NFR4.8 | security-requirements.md | OIDC の `sub` を `main` に限る、権限は必要なものだけ | テンプレートで確かめた。R-01（予算の宛先の読み取り）と R-02（CDK の準備の名前）は Part C で直した。実際に足りるかは本番で | `infra/test/stacks.test.js` | environment-provisioning | Unverified |
 | NFR1.2〜NFR1.5、NFR6.4 | scalability-requirements.md、observability-requirements.md | 時間で課金される資源なし、月 500 円以下、予算 3 ドルとメール、ログ 30日 | 資源の種類・予算・ログの期間はテンプレートで確かめた。請求額は本番で | `infra/test/stacks.test.js` | observability-setup、deployment-execution | Unverified |
 | FR3 | requirements.md | QR が `https://photo.ntalab.foo/e/<鍵>/team/<番号>` を開く | `PUBLIC_BASE_URL` で URL を作ることは確かめた | `test/app.test.js`（Node） | deployment-execution | Unverified |
 | FR7 | requirements.md | Pages のモックの公開が壊れない | `npm run build:mock` 成功、`pages-mock.yml` は変更なし | 上のビルドの表 | deployment-execution（`main` へのマージで両方が成功） | Unverified |
@@ -75,6 +75,7 @@ node --test --experimental-test-coverage --test-coverage-include='server/**' --t
 ## 失敗の扱い
 
 - 失敗したコマンドはない。`Not Met` の目標もない。
-- `Unverified` の目標が 14 行ある。どれも、本番の AWS（またはスマホのブラウザ）でしか確かめられないもので、この計画の後の段階（Environment Provisioning、Deployment Pipeline、Deployment Execution、Observability Setup）が受け持つ。ここでは AWS に入れないため、直す方法がない（コードやテストの設定の誤りではない）。
+- `Unverified` の目標が 12 行ある（1回目の記録に「14 行」と書いたのは数え間違い。表の行は1回目から同じ）。どれも、本番の AWS（またはスマホのブラウザ）でしか確かめられないもので、この計画の後の段階（Environment Provisioning、Deployment Pipeline、Deployment Execution、Observability Setup）が受け持つ。ここでは AWS に入れないため、直す方法がない（コードやテストの設定の誤りではない）。
 - そのため、失敗の手順のうち「直してやり直す」はない。本人に「この失敗を受け入れて進むか」を聞いた。
-- 本人の答え：**Accept failure**（2026-12-20）。`Unverified` の 14 行は、後の段階が本番で確かめる。
+- 本人の答え：**Accept failure**（2026-12-20、1回目）。`Unverified` の行は、後の段階が本番で確かめる。
+- 2回目（2026-12-24）も、残った目標と理由は1回目とまったく同じなので、同じ問いはくり返さず、承認の場面で残りを示して確かめる。

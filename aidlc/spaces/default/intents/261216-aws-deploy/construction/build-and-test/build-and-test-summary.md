@@ -7,7 +7,7 @@
 | 項目 | 状態 |
 |---|---|
 | ビルド | 成功（依存、Lambda の荷物、`cdk synth`、`setup.sh` の構文、Pages のモック） |
-| テスト | 成功（プロジェクト全体 42件、CDK 10件。失敗 0） |
+| テスト | 成功（プロジェクト全体 42件、CDK 13件。失敗 0。2026-12-24 に Part C の直しのあとで全部動かし直した） |
 | カバレッジ | `server/` の行 95.73%（下限 80%） |
 | AWS での確かめ | まだ（この環境から AWS に入れない。後の段階が受け持つ） |
 
@@ -31,7 +31,7 @@
 |---|---|---|---|---|---|---|
 | NFR5.1 | nfr-requirements/tech-stack-decisions.md、Testing Contract | `server/` の行カバレッジ 80% 以上 | 95.73% | test-results.md のカバレッジのコマンド（終了コード 0） | build-and-test | Met |
 | TC-CI | Testing Contract「Run the selected tests in CI before merge.」 | pull request で CI がテストを動かし、通ってからマージ | — | `aidlc-state.md` で ci-pipeline が `[ ]` | ci-pipeline | N/A（CI Pipeline, later in this plan, sets up CI to run these tests before merge） |
-| TC-VOL | Testing Contract（Standard） | 部品ごとに 5〜8 件、単体と結合 | 7、9、12、7、10 件 | test-results.md のテストの表 | build-and-test | Met |
+| TC-VOL | Testing Contract（Standard） | 部品ごとに 5〜8 件、単体と結合 | 7、9、12、7、13 件 | test-results.md のテストの表 | build-and-test | Met |
 | NFR2.1 | performance-requirements.md | 4MB で 201、4MB+1 で 400、JSON 5.8MB | 期待どおり | `test/app.test.js`（Node） | build-and-test | Met |
 | NFR2.2 | performance-requirements.md | 413 などでも「もう一度 おくる」 | コードで確認、ブラウザ未実行 | code-summary.md Step 17 | deployment-execution | Unverified |
 | NFR2.4 | performance-requirements.md | 部品とモデルを CloudFront から | テンプレートで確認 | `infra/test/stacks.test.js` | deployment-execution | Unverified |
@@ -59,6 +59,6 @@
 
 ## 残っていること
 
-- `Unverified` が 14 行（本番の AWS とスマホのブラウザでしか確かめられないもの）。受け持つ段階は表のとおり。
-- Code Generation のレビューで受け入れた指摘のうち、R-01（予算の宛先を配る側が SSM から読めないおそれ）と R-02（ほかの CDK の準備を上書きするおそれ）は、最初の配布の前に Environment Provisioning で確かめる。
+- `Unverified` が 12 行（本番の AWS とスマホのブラウザでしか確かめられないもの）。受け持つ段階は表のとおり。
+- Code Generation のレビューの R-01（予算の宛先を配る側が SSM から読めないおそれ）と R-02（ほかの CDK の準備を上書きするおそれ）は、Part C で直した（コミット `db66c1e`）。本番の AWS で実際に通ることは、Environment Provisioning と最初の配布で確かめる。
 - ブラウザの動き（NFR2.2、FR3 の QR を読んで開くこと）は Node でしか確かめていない。スマホでの確かめは本番の30分テストで行う。

@@ -29,7 +29,7 @@ node --test infra/test/stacks.test.js
 | CloudFront → API Gateway → Lambda → SSM・DynamoDB | `curl -fsS https://photo.ntalab.foo/api/healthz` が `{"ok":true}` | Deployment Execution（`deploy-aws.yml` のスモークテスト） |
 | CloudFront → 部品の S3 | `curl -fsSI https://photo.ntalab.foo/static/js/team.js` が 200 | Deployment Execution |
 | スマホのブラウザ → 撮影 → 中央端末 | 本番の URL で4台のスマホと中央端末で30分テスト（12月28日まで） | Deployment Execution（30分テスト） |
-| 予算の宛先（SSM）→ AWS Budgets | 最初の配布で `HappinessPhotoApp` が作れる（Code Generation のレビューの R-01：配る側に SSM の読み取りの権限がないおそれ） | Environment Provisioning |
+| 予算の宛先（SSM）→ AWS Budgets | 最初の配布で `HappinessPhotoApp` が作れる（`deploy-aws.yml` が SSM から宛先を読んで CDK に渡す。Code Generation の R-01 の直し） | Environment Provisioning、Deployment Execution |
 
 ## テストのデータ
 
