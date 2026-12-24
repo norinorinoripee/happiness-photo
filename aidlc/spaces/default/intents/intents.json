@@ -14,5 +14,13 @@
     "scope": "infra",
     "status": "complete",
     "request": "4bb77b39"
+  },
+  {
+    "uuid": "01a2a8ab-97f6-7995-93d9-57f2bff72b90",
+    "slug": "glow-animation",
+    "dirName": "261224-glow-animation",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "08cd59c4"
   }
 ]

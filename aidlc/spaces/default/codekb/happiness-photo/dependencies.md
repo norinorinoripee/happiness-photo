@@ -1,0 +1,50 @@
+# 依存関係
+
+ライブラリの版は [technology-stack.md](technology-stack.md) にあります。
+
+## コードのつながり
+
+```mermaid
+flowchart TD
+  team["team.js"] --> glow["glow.js"]
+  team --> scoring["scoring.js"]
+  board["board.js"] --> glow
+  index["server/index.js"] --> app["server/app.js"]
+  lambda["server/lambda.js"] --> app
+  lambda --> awsstore["server/aws-store.js"]
+  app --> store["server/store.js"]
+  bin["infra/bin/app.js"] --> build["infra/lib/build.js"]
+  build --> cert["cert-stack.js"]
+  build --> data["data-stack.js"]
+  build --> appstack["app-stack.js"]
+  build --> conf["infra/config.js"]
+  appstack --> conf
+```
+
+文字での説明：撮影ページは光り方と点数の部品を、中央端末は光り方の部品を使います。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
+
+## import ではないつながり
+
+| 使う側 | 頼っているもの |
+|---|---|
+| `team.js` | 実行時に `/vendor/face-api/` から読む JS とモデル |
+| `team.js`、`board.js` | `glow.css` のクラスの名前 `glow-level-0`〜`3` と `--glow-color` |
+| `build-mock.js` | `public/js/` のファイルの名前と、特定の行の文字 |
+| `infra/lib/app-stack.js` | `build-lambda.js` が作る `.lambda-build/` |
+| `deploy-aws.yml` | App スタックの出力 `AssetsBucketName`、`DistributionId` |
+| CDK と `github-oidc.yaml`、`setup.sh` | ドメイン、リポジトリの名前、CDK の識別子。同じ値を複数の場所に書いている |
+
+## アプリと構成の分け方
+
+`package.json` は2つに分かれています。CDK が Lambda の荷物に入らないようにするためです。face-api はアプリの依存にありますが、ブラウザで使うものなので、荷物からは最後に除きます。
+
+## 外のサービス
+
+| サービス | 使うとき | 入り方 |
+|---|---|---|
+| S3、DynamoDB、SSM | 本番の実行中 | Lambda のロール。対象は写真の `photos/*`、記録の表、鍵のパラメータだけ |
+| CloudFormation などの AWS | 配るとき | GitHub の OIDC で借りるロール。`main` からだけ |
+| Route 53 の既存のホストゾーン | 配るとき | CDK が ID で参照 |
+| GitHub Pages | モックの公開 | GitHub Actions |
+
+画面は外部の CDN や外部の API を使いません。判定モデルも自分の場所から配ります。

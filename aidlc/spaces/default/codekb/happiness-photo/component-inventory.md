@@ -1,0 +1,104 @@
+# コンポーネントの一覧
+
+外のライブラリの版は [technology-stack.md](technology-stack.md)、つながりの一覧は [dependencies.md](dependencies.md) にあります。
+
+## 画面
+
+### 撮影ページ
+- **場所**：`public/team.html`、`public/js/team.js`
+- **役目**：写真を撮る、縮める、判定する、点数と光り方を見せる、送る、送り直す
+- **使うもの**：光り方の部品、点数の計算、共通の見た目、face-api、アプリ本体の API
+
+### 中央端末ページ
+- **場所**：`public/board.html`、`public/js/board.js`
+- **役目**：新しい写真を問い合わせ、一覧の先頭に足して光らせる
+- **使うもの**：光り方の部品、共通の見た目、アプリ本体の API
+
+### QR ページ
+- **場所**：`public/qr.html`、`public/js/qr.js`
+- **役目**：4チームの QR コードと、中央端末の URL を並べる
+- **使うもの**：共通の見た目、アプリ本体の API
+
+### 光り方の部品
+- **場所**：`public/js/glow.js`、`public/css/glow.css`
+- **役目**：点数から段階を選び、段階ごとの光り方を決める
+- **使うもの**：なし。段階の表は呼び出す側が渡す
+
+### 点数の計算
+- **場所**：`public/js/scoring.js`
+- **役目**：顔ごとの「うれしい」の値から幸せ度を出す
+- **使うもの**：なし
+
+### 共通の見た目
+- **場所**：`public/css/app.css`
+- **役目**：3つの画面の色、文字、並べ方
+- **使うもの**：なし
+
+## サーバー
+
+### アプリ本体
+- **場所**：`server/app.js`
+- **役目**：ページと API の経路、鍵の確認、入力の確かめ、エラーの返し方
+- **使うもの**：置き場、設定ファイル、Express、qrcode
+
+### 手元の置き場
+- **場所**：`server/store.js`
+- **役目**：写真と記録を `data/` に置く。書き込みは1件ずつ
+- **使うもの**：ファイルシステム
+
+### AWS の置き場
+- **場所**：`server/aws-store.js`
+- **役目**：写真を S3 に、記録と番号を DynamoDB に置く
+- **使うもの**：S3、DynamoDB
+
+### 手元の入口
+- **場所**：`server/index.js`
+- **役目**：環境変数を確かめ、サーバーを起動し、URL を表示する
+- **使うもの**：アプリ本体
+
+### Lambda の入口
+- **場所**：`server/lambda.js`
+- **役目**：鍵を SSM から読み、アプリを一度だけ作り、API Gateway のイベントに答える
+- **使うもの**：アプリ本体、AWS の置き場、SSM、serverless-express
+
+### 設定ファイル
+- **場所**：`config/teams.json`、`config/glow.json`
+- **役目**：チームの名前と、光り方の段階を決める
+- **使うもの**：なし
+
+## 作る・配る
+
+### モック
+- **場所**：`mock/`、`scripts/build-mock.js`
+- **役目**：本物の画面を使い、サーバーなしで試せる版を作る
+- **使うもの**：`public/`、設定ファイル、face-api、qrcode
+
+### Lambda の荷物作り
+- **場所**：`scripts/build-lambda.js`
+- **役目**：`server/`、`config/`、HTML、本番の依存だけを `.lambda-build/` に集める。face-api は除く
+- **使うもの**：npm
+
+### AWS の構成
+- **場所**：`infra/bin/`、`infra/lib/`、`infra/config.js`、`infra/cdk.json`
+- **役目**：Cert、Data、App の3つのスタックを作る
+- **使うもの**：CDK、Lambda の荷物
+
+### 最初の準備
+- **場所**：`infra/bootstrap/`
+- **役目**：OIDC と配る用のロール、CDK の準備、鍵と予算の宛先を、人が一度だけ用意する
+- **使うもの**：AWS CLI、CDK
+
+### GitHub Actions
+- **場所**：`.github/workflows/`
+- **役目**：テスト、AWS への配布、モックの公開
+- **使うもの**：テスト、AWS の構成、Lambda の荷物作り、モック
+
+### テスト
+- **場所**：`test/`、`infra/test/`
+- **役目**：計算、サーバー、置き場、CDK のテンプレートを確かめる
+- **使うもの**：Node.js 標準のテストランナー
+
+### 応答の言語の確かめ
+- **場所**：`scripts/hooks/ja-reply-check.py`
+- **役目**：開発で使う AI の応答が日本語かを確かめる。アプリの動きには関わらない
+- **使うもの**：Python の標準ライブラリ
