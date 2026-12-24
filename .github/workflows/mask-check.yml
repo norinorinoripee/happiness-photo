@@ -1,0 +1,18 @@
+# 一時的な試し：偽の番号で、ARN や長い文字の中でも番号が伏せられるかを見る（確かめたら消す）
+name: 番号が伏せられるかの試し
+on: pull_request
+permissions: {}
+jobs:
+  mask:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          n="99998888""7777"
+          echo "::add-mask::$n"
+          echo "FAKE_ACCOUNT=$n" >> "$GITHUB_ENV"
+          echo "FAKE_ARN=arn:aws:iam::$n:role/happiness-photo-github-deploy" >> "$GITHUB_ENV"
+      - run: |
+          echo "ARN_LINE $FAKE_ARN"
+          echo "ASSET_LINE ($FAKE_ACCOUNT-ap-northeast-1-a52af5e6)"
+          echo "BUCKET_LINE cdk-hpphoto-assets-$FAKE_ACCOUNT-ap-northeast-1"
+          node -e 'console.error("NODE_LINE " + process.env.FAKE_ARN)'
