@@ -12,7 +12,7 @@
     "slug": "aws-deploy",
     "dirName": "261216-aws-deploy",
     "scope": "infra",
-    "status": "in-flight",
+    "status": "complete",
     "request": "4bb77b39"
   }
 ]
