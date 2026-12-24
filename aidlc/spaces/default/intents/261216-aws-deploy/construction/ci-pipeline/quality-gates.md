@@ -9,7 +9,7 @@
 | 脆弱性 | 本番の依存に high 以上の既知の脆弱性が 0件 | 「テスト」の段階4 | CQ3 |
 | 単体と結合のテスト | `npm test` が 1件も失敗しない（今は 42件） | 段階5 | team.md の Testing Posture |
 | カバレッジ | `server/` の行カバレッジ 80% 以上（今は 95.73%） | 段階6 | NFR5.1、Testing Contract |
-| 構成のテスト | `infra/test/stacks.test.js` が 1件も失敗しない（今は 10件） | 段階8 | NFR5.2 |
+| 構成のテスト | `infra/test/stacks.test.js` が 1件も失敗しない（今は 13件） | 段階8 | NFR5.2 |
 | 構成の合成 | `cdk synth` が3つのスタックを合成できる | 段階9 | build-instructions.md |
 | マージの条件 | 「テスト」が成功していないと `main` にマージできない（ブランチ保護） | GitHub の設定 | team.md の Way of Working、Deployment |
 | コードの書き方 | なし（Prettier、ESLint は入れない） | — | project.md の Code Style（次の AI-DLC の作業で入れる） |
@@ -26,7 +26,7 @@
 
 ## 手元とそろっていること
 
-`test-results.md` で手元で実行した次のコマンドは、CI の段階4〜9と同じです：`npm audit --omit=dev`、`npm test`、カバレッジのコマンド、`npm ci --prefix infra`、`node --test infra/test/stacks.test.js`、`cdk synth`。Build and Test で記録したビルドとテストのコマンドは、すべて CI の関門で強制されます。
+`test-results.md` で手元で実行した次のコマンドは、CI の段階4〜9と同じです：`npm audit --omit=dev --audit-level=high`、`npm test`、カバレッジのコマンド、`npm ci --prefix infra`、`node --test infra/test/stacks.test.js`、`cdk synth`。Build and Test で記録したビルドとテストのコマンドは、すべて CI の関門で強制されます。
 
 ## 関門を外すとき
 

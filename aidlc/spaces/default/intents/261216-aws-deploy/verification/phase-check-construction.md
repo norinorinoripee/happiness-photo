@@ -1,6 +1,6 @@
 # Construction → Operation の確かめ（Phase Check）— AWS へのデプロイ
 
-確かめた日：2026-12-20。確かめた段階：CI Pipeline（Step 5）。
+確かめた日：2026-12-24（1回目は 2026-12-20。Code Generation の Part C の直しのあとで確かめ直した）。確かめた段階：CI Pipeline（Step 5）。
 
 ## 確かめたこと
 
@@ -13,8 +13,8 @@
 
 ## 残っていること（Operation が受け持つ）
 
-- Build and Test の確かめ表の `Unverified` 14行（本番の AWS とスマホのブラウザでしか確かめられないもの）。本人が「Accept failure」で受け入れ済み。受け持つ段階は build-and-test-summary.md のとおり。
-- Code Generation のレビューで受け入れた指摘のうち、R-01（予算の宛先を配る側が SSM から読めないおそれ）と R-02（ほかの CDK の準備を上書きするおそれ）を、最初の配布の前に Environment Provisioning で確かめる。
+- Build and Test の確かめ表の `Unverified` 12行（本番の AWS とスマホのブラウザでしか確かめられないもの）。本人が「Accept failure」で受け入れ済み。受け持つ段階は build-and-test-summary.md のとおり。
+- Code Generation のレビューの R-01（予算の宛先の渡し方）と R-02（CDK の準備の名前）は Part C で直した。本番の AWS で通ることを、Environment Provisioning と最初の配布で確かめる。
 
 ## 判定
 
