@@ -21,4 +21,4 @@
 **合格**。Operation に進める。
 
 - [x] 確かめた（AI-DLC）
-- [ ] 本人の承認（CI Pipeline の承認で行う）
+- [x] 本人の承認（CI Pipeline の承認、2026-12-24）

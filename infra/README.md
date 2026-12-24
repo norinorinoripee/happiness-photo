@@ -162,8 +162,13 @@ printf 'https://photo.ntalab.foo/e/%s/qr\n' "$(aws ssm get-parameter --region ap
    aws ssm put-parameter --region ap-northeast-1 --name /happiness-photo/event-key --type SecureString --overwrite --value "$(openssl rand -hex 16)"
    ```
 
-2. Lambda に鍵を読み直させるため、GitHub の Actions で「AWS に配る」を手で実行します（`ref` は空のまま）。
-   鍵は Lambda が起動したときに一度だけ読むので、配り直すまでは前の鍵のままです。
+2. 鍵は Lambda が起動したときに一度だけ読むので、CloudShell で Lambda の説明を書きかえて、起動し直させます。
+   （「AWS に配る」を手で実行しても、同じコミットなら Lambda は変わらず、前の鍵のまま動き続けることがあります）
+
+   ```bash
+   aws lambda update-function-configuration --region ap-northeast-1 --function-name "$(aws cloudformation describe-stacks --region ap-northeast-1 --stack-name HappinessPhotoApp --query "Stacks[0].Outputs[?OutputKey=='FunctionName'].OutputValue | [0]" --output text)" --description "happiness-photo app (key rotated $(date +%F-%H%M))" --query LastModified
+   ```
+
 3. 上の「QR ページの開き方」で新しい URL を開き、QR を作り直して、印刷し直します。前の QR は使えなくなります。
 
 ## 予算アラートの宛先を変える

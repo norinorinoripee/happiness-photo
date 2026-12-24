@@ -25,13 +25,14 @@
 | 3 | GitHub の変数を確かめる | `AWS_ACCOUNT_ID`、`AWS_DEPLOY_ROLE_ARN`、`HOSTED_ZONE_ID` がなければ止める | AWS には何もしない |
 | 4 | 依存を入れる | `npm ci`、`npm ci --prefix infra` | 止まる |
 | 5 | AWS に入る | `aws-actions/configure-aws-credentials@v4`（OIDC、ロール `AWS_DEPLOY_ROLE_ARN`、セッション名に実行の番号） | 止まる（ロールの信頼の設定を確かめる） |
-| 6 | Lambda の荷物 | `node scripts/build-lambda.js` | 止まる |
-| 7 | 初回かどうか | `HappinessPhotoApp` の出力 `AssetsBucketName` があるか | — |
-| 8 | （初回だけ）スタックを配る | `npx cdk deploy HappinessPhotoCert HappinessPhotoData HappinessPhotoApp --require-approval never` | CloudFormation が自動で戻す |
-| 9 | 部品を S3 に書く | `aws s3 sync` で `static/js`、`static/css`（`max-age=300`）、`vendor/face-api/dist`、`model`（`max-age=604800`）。`--delete` なし | 止まる。Lambda は前のまま |
-| 10 | （2回目から）スタックを配る | 8 と同じコマンド | CloudFormation が自動で戻す |
-| 11 | キャッシュを消す | `aws cloudfront create-invalidation --paths '/static/*'` | 止まる。部品が最大1日古いまま |
-| 12 | スモークテスト | `/api/healthz` が `{"ok":true}` かつ `/static/js/team.js` が 200。10秒おきに最大30回 | Actions が失敗になる（rollback-runbook.md） |
+| 6 | 予算アラートの宛先を読む | SSM の `/happiness-photo/budget-email` を配る用のロールで読み、ログに出ないように伏せて（`::add-mask::`）、CDK に `-c budgetEmail` で渡す（Code Generation の R-01 の直し） | 止まる（`setup.sh` を実行したか確かめる） |
+| 7 | Lambda の荷物 | `node scripts/build-lambda.js` | 止まる |
+| 8 | 初回かどうか | `HappinessPhotoApp` の出力 `AssetsBucketName` があるか | — |
+| 9 | （初回だけ）スタックを配る | `npx cdk deploy HappinessPhotoCert HappinessPhotoData HappinessPhotoApp --require-approval never`（アカウント、ホストゾーン、予算の宛先を `-c` で渡す） | CloudFormation が自動で戻す |
+| 10 | 部品を S3 に書く | `aws s3 sync` で `static/js`、`static/css`（`max-age=300`）、`vendor/face-api/dist`、`model`（`max-age=604800`）。`--delete` なし | 止まる。Lambda は前のまま |
+| 11 | （2回目から）スタックを配る | 9 と同じコマンド | CloudFormation が自動で戻す |
+| 12 | キャッシュを消す | `aws cloudfront create-invalidation --paths '/static/*'` | 止まる。部品が最大1日古いまま |
+| 13 | スモークテスト | `/api/healthz` が `{"ok":true}` かつ `/static/js/team.js` が 200。10秒おきに最大30回 | Actions が失敗になる（rollback-runbook.md） |
 
 時間の上限：配るジョブは 60分。
 
@@ -41,7 +42,8 @@
 |---|---|---|
 | `AWS_ACCOUNT_ID`、`AWS_DEPLOY_ROLE_ARN`、`HOSTED_ZONE_ID` | GitHub の Variables | 本人（`setup.sh` が値を表示する） |
 | `/happiness-photo/event-key`（SecureString） | AWS の SSM | `setup.sh` |
-| `/happiness-photo/budget-email` | AWS の SSM | `setup.sh`（本人がメールを入れる） |
+| `/happiness-photo/budget-email` | AWS の SSM | `setup.sh`（本人がメールを入れる）。読むのは配る用のロール |
+| CDK の準備（スタック `HappinessPhotoCDKToolkit`、識別子 `hpphoto`） | AWS の東京と `us-east-1` | `setup.sh`。ほかの CDK アプリの準備とは別に作る（Code Generation の R-02 の直し） |
 
 ## 機能の切り替えスイッチ（DPQ5）
 

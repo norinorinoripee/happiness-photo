@@ -44,7 +44,7 @@
 ## 鍵を入れ替えたとき
 
 1. SSM の `/happiness-photo/event-key` を新しい値にする（`infra/README.md` の「鍵の入れ替えと QR の作り直し」）
-2. 「AWS に配る」を手で実行して Lambda を起動し直させる
+2. CloudShell で Lambda の説明を書きかえて、起動し直させる（コマンドは `infra/README.md` の同じところ）。「AWS に配る」を手で実行しても、同じコミットなら AWS では何も変わらず、Lambda は前の鍵のまま動き続けることがある
 3. 新しい鍵の QR ページを開き、QR を作り直して配り直す（古い QR と URL は使えなくなる。NFR4.9）
 
 ## 手元の PC に戻す（当日までに AWS で合格できなかったとき。NFR3.4）
