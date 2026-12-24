@@ -153,6 +153,19 @@ aws cloudfront create-invalidation --distribution-id <配信の ID> --paths '/ve
 | 急ぐとき | GitHub の Actions の画面で「AWS に配る」を選び、「Run workflow」で、ブランチは `main` のまま、`ref` に前のコミットのハッシュを入れて実行します |
 | 12月28日〜1月2日 | `main` にマージしません。どうしても直すときは、上のどちらかのあとで、本番の URL で短いテストをします |
 
+## 30分テストのあとに数値を見る
+
+監視の画面やエラーの知らせは作っていません。30分テストのあとに、AWS の画面で次を見ます（東京リージョン、テストした時間帯に絞る）。
+
+| 見るもの | 場所 | 合格 |
+|---|---|---|
+| `Errors`、`Throttles` | CloudWatch →「すべてのメトリクス」→ Lambda → 関数名が `HappinessPhotoApp-Fn` で始まるもの。統計は「合計」 | どちらも 0 |
+| `Duration` | 同じ場所。統計は「最大」 | 15秒未満 |
+| `4xx`、`5xx` | CloudWatch →「すべてのメトリクス」→ ApiGateway。統計は「合計」 | どちらも 0（鍵の違う URL を開くと `4xx` が増える） |
+| 「おくれなかったよ」が出た回数 | テストをする人が数える | 0 |
+
+0 でないものがあれば、Lambda のロググループ（名前に `HappinessPhotoApp-FnLogGroup` が入るもの）でエラーの行を見ます。
+
 ## QR ページの開き方
 
 QR ページの URL には鍵が入っています。CloudShell で次を実行すると表示されます（人に見せたり、どこかに貼ったりしないでください）。
