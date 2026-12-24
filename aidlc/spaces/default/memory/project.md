@@ -62,6 +62,8 @@
 
 - NEVER AWS の鍵や秘密の値をリポジトリに書かない。 (affirmed 2026-12-19)
 
+- NEVER AWS アカウント番号を公開の場所（コミット、AI-DLC の記録、pull request や Issue の文、公開のログ）に出さない。GitHub では Variables ではなく Secrets に置く。 (learned 2026-12-24) <!-- cid:261216-aws-deploy:environment-provisioning:1c68c6a5ddd49f60c164c8da718a2cf91790dd48cf3948ff98e3702a9f1999de -->
+
 ## Mandated
 
 <!-- Populated by practices-discovery affirmation gate. -->
@@ -78,3 +80,4 @@
 <!-- Format: NEVER/ALWAYS [behavior] (learned [date]) -->
 - レビューの指摘のうち、作りながら調整しても困らないものはリスクとして許容し、人に聞かずに先に進む。承認の場面そのものは、これまでどおり人に確かめる。 (learned 2026-12-16) <!-- cid:261216-happiness-photo-app:code-generation:15e80c9d0b0082acef2a380dc51da2ece7b070fa1aa7f241aadd69c827bd88c1 -->
 - 技術的に答えが一つに決まる問いは、人に聞かずに決めて理由を質問ファイルに書く。人に聞くのは、本人の環境や好みで答えが変わることと、承認の場面だけにする。 (learned 2026-12-19) <!-- cid:261216-aws-deploy:nfr-design:1009ea6d28c5bc8885841a0b6ddd6433cbeaf82eec1b5de300a8247498b9458e -->
+- 最初に配る前と、GitHub に push や操作を断られたときは、リポジトリの今の持ち主と名前を確かめ直す。 (learned 2026-12-24) <!-- cid:261216-aws-deploy:environment-provisioning:0414fdeecc9afa39eceb67831d2ff5098f1f4a0ee2ed6be26f949529569911b8 -->
