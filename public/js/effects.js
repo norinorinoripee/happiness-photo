@@ -1,12 +1,16 @@
-// 点数が出る瞬間の演出（FR1〜FR1.4、NFR1〜NFR4）
-// 点数の数え上げと、canvas に描くハートと星・夜空と花火。スマホと中央端末で同じものを使う。
-// 読み込んだだけでは DOM に触らないので、計算の部分は Node のテストでも使える。
+// 点数が出る瞬間の演出（FR2〜FR2.3、NFR1〜NFR4）
+// 点数の「ひとけたずつ」の発表と、canvas に描く飾り（はじける星、ハートと星、夜空と花火）。
+// スマホと中央端末で同じものを使う。読み込んだだけでは DOM に触らないので、計算の部分は Node のテストでも使える。
 //
-// 重なりの順（後ろから）: 夜空と花火（-1）→ ページの中身 → ハートと星 → 点数とボタン。
-// 層の見た目は public/css/glow.css の effect-*。
+// 重なりの順（後ろから）: 夜空と花火（-1）→ ページの中身 → 星とハート → 点数とボタン。
+// 数字の箱と層の見た目は public/css/glow.css の digit-box と effect-*。
 
-const COUNT_MS = 1400; // 数え上げの長さ
+const COUNT_MS = 3400; // 発表の長さ
 const COUNT_GRACE_MS = 200; // 描画が止まっていても、この分だけ待ったら最後の点数を出す
+const ONES_SET_AT = 0.55; // 発表のうち、一の位が止まるところ
+const DIGIT_MS = 60; // 回る数字が変わる間隔
+const STAR_BURST_MS = 900; // 決まった瞬間にはじける星の長さ
+const STAR_COUNT = 24;
 const FADE_MS = 700; // 飾りが消えていく長さ
 const BURST_EVERY = 0.4; // 花火の間隔（秒）。1秒に3回をこえないようにする
 const LAUNCH = 0.35; // 花火が打ち上がる長さ（秒）
@@ -29,11 +33,21 @@ export function decorationFor(level, { reduced = false } = {}) {
   return { ...DECORATIONS[Math.min(n, DECORATIONS.length - 1)] };
 }
 
-// 数え上げの途中の点数。はじめは速く、だんだんゆっくり。終わりの時間からは score ちょうど。
-export function countUpValue(score, elapsedMs, durationMs = COUNT_MS) {
-  if (!(elapsedMs < durationMs)) return score;
-  const p = Math.max(0, elapsedMs / durationMs);
-  return Math.round(score * (1 - (1 - p) ** 2));
+// 発表の途中に出す数字（FR2、FR2.1）。2つとも回り、先に一の位（ones）、終わりに前の数字（lead）が止まる。
+// 止まった lead は、1けたの点数なら ''、100点なら '10'。
+// 回る数字は点数と関係なく決めるので、止まるまで点数は分からない。
+export function digitsAt(score, elapsedMs, durationMs = COUNT_MS) {
+  const ones = String(score % 10);
+  if (!(elapsedMs < durationMs)) {
+    return { lead: score >= 10 ? String(Math.floor(score / 10)) : '', ones, isOnesSet: true };
+  }
+  const step = Math.floor(Math.max(0, elapsedMs) / DIGIT_MS);
+  const isOnesSet = elapsedMs >= durationMs * ONES_SET_AT;
+  return {
+    lead: String(((step * 4) % 9) + 1), // 1〜9。となりの step とは必ずちがう数字になる
+    ones: isOnesSet ? ones : String((step * 7 + 3) % 10),
+    isOnesSet,
+  };
 }
 
 // 端末の「動きを減らす」設定
@@ -167,6 +181,35 @@ function drawBurst(ctx, w, h, t, burst) {
   }
 }
 
+// はじける星: 1点から四方に飛び、消える
+function makeStars(count) {
+  return Array.from({ length: count }, (_, i) => ({
+    angle: ((i + Math.random() * 0.7) / count) * Math.PI * 2,
+    reach: 0.5 + Math.random() * 0.5,
+    size: 1 / 50 + Math.random() / 40,
+    spin: (Math.random() - 0.5) * 8,
+    color: i % 3 === 0 ? COLORS[i % COLORS.length] : '#ffc928',
+  }));
+}
+
+// u は 0（はじまり）〜 1（終わり）
+function drawStarBurst(ctx, w, h, u, stars, center) {
+  const unit = Math.min(w, h, 700);
+  const spread = unit * 0.45 * (1 - (1 - u) ** 3);
+  for (const s of stars) {
+    ctx.save();
+    ctx.globalAlpha = 1 - u * u;
+    ctx.translate(
+      center.x + Math.cos(s.angle) * spread * s.reach,
+      center.y + Math.sin(s.angle) * spread * s.reach + u * u * unit * 0.05,
+    );
+    ctx.rotate(s.spin * u);
+    ctx.fillStyle = s.color;
+    drawStar(ctx, s.size * unit);
+    ctx.restore();
+  }
+}
+
 // ---- 飾りの層 ----
 
 function makeCanvas(className) {
@@ -189,23 +232,9 @@ function fitCanvas(canvas, ctx, size) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-// 飾りを始める。戻り値は、途中でも全部片づける関数（何度呼んでもよい）。
-function startDecoration({ kind, count, durationMs }, host) {
-  if (kind === 'none' || !(durationMs > 0)) return () => {};
-  const isNight = kind === 'fireworks';
-  const { canvas, ctx } = makeCanvas(isNight ? 'effect-canvas' : 'effect-canvas effect-front');
-  let layer = canvas;
-  if (isNight) {
-    layer = document.createElement('div');
-    layer.className = 'effect-night';
-    layer.setAttribute('aria-hidden', 'true');
-    layer.append(canvas);
-  }
-  layer.style.opacity = isNight ? '0' : '1';
-
-  const seconds = durationMs / 1000;
-  const items = isNight ? makeBursts(count, seconds) : makeHearts(count, seconds);
-  const fadeMs = Math.min(FADE_MS, durationMs * 0.35);
+// layer を host に足し、durationMs の間だけ paint(たった時間, 画面の大きさ) で描き続ける。
+// 戻り値は、途中でも片づける関数（何度呼んでもよい）。onEnd は片づけるときに呼ぶ。
+function startLayer({ layer, canvas, ctx, durationMs, host, paint, onEnd = () => {} }) {
   const size = { w: 0, h: 0 };
   const startedAt = performance.now();
   let frame = 0;
@@ -215,7 +244,7 @@ function startDecoration({ kind, count, durationMs }, host) {
     cancelAnimationFrame(frame);
     clearTimeout(timer);
     layer.remove();
-    if (isNight) host.classList.remove('is-night');
+    onEnd();
   };
 
   const draw = () => {
@@ -227,16 +256,7 @@ function startDecoration({ kind, count, durationMs }, host) {
     try {
       fitCanvas(canvas, ctx, size);
       ctx.clearRect(0, 0, size.w, size.h);
-      const left = durationMs - elapsed;
-      const fadeIn = isNight ? elapsed / Math.min(500, fadeMs) : 1;
-      layer.style.opacity = String(Math.min(1, fadeIn, left / fadeMs));
-      if (isNight) {
-        if (left <= fadeMs) host.classList.remove('is-night');
-        for (const burst of items) drawBurst(ctx, size.w, size.h, elapsed / 1000, burst);
-        ctx.globalAlpha = 1;
-      } else {
-        drawHearts(ctx, size.w, size.h, elapsed / 1000, items);
-      }
+      paint(elapsed, size);
       frame = requestAnimationFrame(draw);
     } catch (err) {
       console.error('飾りを描けませんでした:', err);
@@ -246,7 +266,6 @@ function startDecoration({ kind, count, durationMs }, host) {
 
   try {
     host.append(layer);
-    if (isNight) host.classList.add('is-night');
     // 描画が止まっていても、飾りが残らないようにする
     timer = setTimeout(cleanUp, durationMs + 50);
     frame = requestAnimationFrame(draw);
@@ -257,11 +276,98 @@ function startDecoration({ kind, count, durationMs }, host) {
   return cleanUp;
 }
 
+// 段階ごとの飾りを始める。戻り値は片づける関数。
+function startDecoration({ kind, count, durationMs }, host) {
+  if (kind === 'none' || !(durationMs > 0)) return () => {};
+  const isNight = kind === 'fireworks';
+  const { canvas, ctx } = makeCanvas(isNight ? 'effect-canvas' : 'effect-canvas effect-front');
+  const seconds = durationMs / 1000;
+  const fadeMs = Math.min(FADE_MS, durationMs * 0.35);
+
+  if (!isNight) {
+    const hearts = makeHearts(count, seconds);
+    return startLayer({
+      layer: canvas, canvas, ctx, durationMs, host,
+      paint: (elapsed, { w, h }) => {
+        canvas.style.opacity = String(Math.min(1, (durationMs - elapsed) / fadeMs));
+        drawHearts(ctx, w, h, elapsed / 1000, hearts);
+      },
+    });
+  }
+
+  const bursts = makeBursts(count, seconds);
+  const layer = document.createElement('div');
+  layer.className = 'effect-night';
+  layer.setAttribute('aria-hidden', 'true');
+  layer.append(canvas);
+  layer.style.opacity = '0';
+  const cleanUp = startLayer({
+    layer, canvas, ctx, durationMs, host,
+    paint: (elapsed, { w, h }) => {
+      const left = durationMs - elapsed;
+      layer.style.opacity = String(Math.min(1, elapsed / Math.min(500, fadeMs), left / fadeMs));
+      if (left <= fadeMs) host.classList.remove('is-night');
+      for (const burst of bursts) drawBurst(ctx, w, h, elapsed / 1000, burst);
+      ctx.globalAlpha = 1;
+    },
+    onEnd: () => host.classList.remove('is-night'),
+  });
+  host.classList.add('is-night');
+  return cleanUp;
+}
+
+// 点数の真ん中から星をはじけさせる（FR2。どの点数でも出す）。戻り値は片づける関数。
+function startStarBurst(scoreEl, durationMs, host) {
+  if (!(durationMs > 0)) return () => {};
+  const { canvas, ctx } = makeCanvas('effect-canvas effect-front');
+  const stars = makeStars(STAR_COUNT);
+  return startLayer({
+    layer: canvas, canvas, ctx, durationMs, host,
+    paint: (elapsed, { w, h }) => {
+      // 画面が動いても点数からずれないように、場所は描くたびに見る
+      const box = scoreEl.getBoundingClientRect();
+      const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      drawStarBurst(ctx, w, h, elapsed / durationMs, stars, center);
+    },
+  });
+}
+
+// ---- 数字の箱 ----
+
+// scoreEl の中に数字の箱を2つ作る。戻り値の関数に digitsAt の結果を渡すと、変わったところだけを書きかえる。
+// 一の位が止まったときに onOnesSet を1回だけ呼ぶ。
+function createDigitBoxes(scoreEl, onOnesSet) {
+  const lead = document.createElement('span');
+  const ones = document.createElement('span');
+  lead.className = ones.className = 'digit-box';
+  scoreEl.replaceChildren(lead, ones);
+  const shown = { lead: '', ones: '', isOnesSet: false };
+  return (digits) => {
+    if (digits.lead !== shown.lead) lead.textContent = shown.lead = digits.lead;
+    if (digits.ones !== shown.ones) ones.textContent = shown.ones = digits.ones;
+    if (digits.isOnesSet && !shown.isOnesSet) {
+      shown.isOnesSet = true;
+      ones.classList.add('is-set');
+      onOnesSet();
+    }
+  };
+}
+
 // ---- 演出の全体 ----
 
-// reveal: 前の演出を止め、点数を数え上げ、止まった瞬間に onReveal を1回だけ呼んで飾りを始める。
+function attempt(what, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`${what}に失敗:`, err);
+  }
+}
+
+// reveal: 前の演出を止め、点数をひとけたずつ発表し、決まった瞬間に onReveal を1回だけ呼んで飾りを始める。
 //         途中で失敗しても、最後の点数と onReveal は必ず出し、呼び出し元にはエラーを投げない。
-// stop:   数え上げの途中なら最後の点数まで進め、飾りと夜空をすぐに片づける。
+//         戻り値は、点数が決まったとき（stop で早送りしたときも）に解決する Promise。失敗にはならない。
+//         captionEl（省略可）には、発表の途中の一文を出す。
+// stop:   発表の途中なら最後の点数まで進め、飾りと夜空をすぐに片づける。
 export function createEffects() {
   let current = null;
 
@@ -270,23 +376,21 @@ export function createEffects() {
     current = null;
     if (!run) return;
     run.settle();
-    run.removeDecoration();
+    for (const cleanUp of run.cleanUps) attempt('飾りの片づけ', cleanUp);
   }
 
-  function reveal({ scoreEl, score, level, onReveal, countMs = COUNT_MS, decorationMs = Infinity, host }) {
+  function reveal({ scoreEl, score, level, onReveal, captionEl, countMs = COUNT_MS, decorationMs = Infinity, host }) {
     stop();
     let settled = false;
     let frame = 0;
     let timer = 0;
-    const run = { settle, removeDecoration: () => {} };
+    let finish;
+    const finished = new Promise((resolve) => { finish = resolve; });
+    const run = { settle, cleanUps: [] };
     current = run;
 
-    function attempt(what, fn) {
-      try {
-        fn();
-      } catch (err) {
-        console.error(`${what}に失敗:`, err);
-      }
+    function say(text) {
+      if (captionEl) attempt('途中の一文の表示', () => { captionEl.textContent = text; });
     }
 
     function settle() {
@@ -297,41 +401,59 @@ export function createEffects() {
       attempt('点数の表示', () => {
         scoreEl.textContent = String(score);
         scoreEl.classList.remove('is-counting');
+        scoreEl.classList.add('is-revealed');
       });
+      say('');
+      attempt('途中の一文の片づけ', () => captionEl && captionEl.classList.remove('is-caption'));
       attempt('光の表示', () => onReveal && onReveal());
+      finish();
       // stop() から呼ばれたときは、飾りを始めない
       if (current !== run) return;
       attempt('飾りの表示', () => {
         const plan = decorationFor(level, { reduced: prefersReducedMotion() });
         plan.durationMs = Math.min(plan.durationMs, decorationMs);
-        run.removeDecoration = startDecoration(plan, host || document.body);
+        run.cleanUps.push(startDecoration(plan, host || document.body));
+      });
+      attempt('星の表示', () => {
+        if (prefersReducedMotion()) return;
+        run.cleanUps.push(startStarBurst(scoreEl, Math.min(STAR_BURST_MS, decorationMs), host || document.body));
       });
     }
 
     try {
       if (prefersReducedMotion() || !(countMs > 0)) {
         settle();
-        return;
+        return finished;
       }
-      scoreEl.textContent = '0';
       timer = setTimeout(settle, countMs + COUNT_GRACE_MS);
+      scoreEl.classList.remove('is-revealed');
       scoreEl.classList.add('is-counting');
+      attempt('途中の一文の用意', () => captionEl && captionEl.classList.add('is-caption'));
+      say('なんてん かな？');
+      const showDigits = createDigitBoxes(scoreEl, () => say(`□${score % 10}てん！ まえの かずは…？`));
+      showDigits(digitsAt(score, 0, countMs));
       const startedAt = performance.now();
       const tick = () => {
         frame = 0;
-        const elapsed = performance.now() - startedAt;
-        if (elapsed >= countMs) {
+        try {
+          const elapsed = performance.now() - startedAt;
+          if (elapsed >= countMs) {
+            settle();
+            return;
+          }
+          showDigits(digitsAt(score, elapsed, countMs));
+          frame = requestAnimationFrame(tick);
+        } catch (err) {
+          console.error('点数の発表に失敗:', err);
           settle();
-          return;
         }
-        scoreEl.textContent = String(countUpValue(score, elapsed, countMs));
-        frame = requestAnimationFrame(tick);
       };
       frame = requestAnimationFrame(tick);
     } catch (err) {
-      console.error('数え上げに失敗:', err);
+      console.error('点数の発表に失敗:', err);
       settle();
     }
+    return finished;
   }
 
   return { reveal, stop };

@@ -34,6 +34,17 @@ test('FR5: 保存した写真と点数が、ストアを作り直しても残っ
   assert.ok(next.id > saved.id);
 });
 
+test('FR1.3: お題はストアを作り直しても残る。お題のない写真の記録には topic の項目がない', async (t) => {
+  const dataDir = await tempDir(t);
+  const store = await createStore({ dataDir });
+  await store.add({ team: 1, score: 82, image: JPEG, topic: 'みんなで へんがお！' });
+  await store.add({ team: 1, score: 50, image: JPEG });
+
+  const [withTopic, without] = await (await createStore({ dataDir })).list();
+  assert.equal(withTopic.topic, 'みんなで へんがお！');
+  assert.deepEqual(Object.keys(without), ['id', 'team', 'score', 'file', 'createdAt']);
+});
+
 test('FR4: after を付けると、それより新しい写真だけが返る', async (t) => {
   const dataDir = await tempDir(t);
   const store = await createStore({ dataDir });

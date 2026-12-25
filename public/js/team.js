@@ -1,8 +1,12 @@
 // 撮影ページ（FR1、FR1.1、FR2、FR2.1、FR3、NFR1、NFR2）
-// 流れ: 撮影 → 長い辺 1280px に縮める → 顔を判定 → 点数と光り方を表示 → サーバーへ送る
+// 流れ: お題を見て撮影 → 長い辺 1280px に縮める → 顔を判定 → 点数の発表とサーバーへの送信を同時に始める
+//       → 両方終わったら、履歴の先頭に足して次のお題に変える
+// お題と履歴は、どこで失敗しても撮影・点数・送信を止めない（safely で囲む）。
 import { happinessScore } from './scoring.js';
 import { pickTier } from './glow.js';
 import { createEffects, prefersReducedMotion } from './effects.js';
+import { createTopicPicker } from './topics.js';
+import { createHistory } from './history.js';
 
 const MAX_SIDE = 1280;
 const JPEG_QUALITY = 0.85;
@@ -27,13 +31,24 @@ const el = {
   retrySend: document.getElementById('retry-send-button'),
   reload: document.getElementById('reload-button'),
   input: document.getElementById('camera-input'),
+  topicCard: document.getElementById('topic-card'),
+  topic: document.getElementById('topic'),
+  topicNext: document.getElementById('topic-next-button'),
+  history: document.getElementById('history'),
+  historyMessage: document.getElementById('history-message'),
+  historyList: document.getElementById('history-list'),
+  historyMore: document.getElementById('history-more-button'),
 };
 
-let config = null; // { teams, tiers }
+let config = null; // { teams, tiers, topics }
 let faceapi = null;
 let modelPromise = null;
-let pending = null; // 送れなかった写真 { team, score, image }
+let pending = null; // まだ送れていない写真 { payload: { team, score, image, topic? }, revealed }
 let busy = false;
+let topicPicker = null; // 設定を読むまでは null
+let shotTopic = ''; // 撮影ボタンを押したときに出ていたお題
+let revealing = Promise.resolve(); // いちばん新しい点数の発表が終わると解決する
+let history = null;
 const effects = createEffects();
 
 function say(text, kind = 'info') {
@@ -47,6 +62,83 @@ function setBusy(value) {
   el.retrySend.disabled = value;
 }
 
+// お題や履歴の処理を囲む。失敗しても記録だけして、撮影と送信を続ける（NFR1）
+function safely(what, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`${what}に失敗:`, err);
+  }
+}
+
+// ---- お題（FR1〜FR1.3） ----
+
+function showTopic() {
+  const text = topicPicker ? topicPicker.current : '';
+  el.topic.textContent = text;
+  el.topicCard.hidden = text === '';
+}
+
+// 配っている途中は、新しい JS が古い team.html で動くことがある。札や履歴の場所がなければ、出さずに続ける
+function setUpTopics(topics) {
+  if (!el.topicCard) return;
+  topicPicker = createTopicPicker(topics);
+  showTopic();
+}
+
+function nextTopic() {
+  if (!topicPicker) return;
+  topicPicker.next();
+  showTopic();
+}
+
+// 送り終えた写真のお題が、まだ画面に出ているときだけ次へ進める。
+// 途中で「べつの おだい」を押していたり、同じお題で次を撮っていたりしても、二重には進まない。
+function finishTopic(topic) {
+  if (topic && topicPicker && topicPicker.current === topic) nextTopic();
+}
+
+// ---- 履歴（FR3〜FR3.3） ----
+
+function photoUrl(photo) {
+  return `${apiBase}/photos/${photo.id}.jpg`;
+}
+
+async function fetchPhotos() {
+  if (!config) throw new Error('設定をまだ読めていない');
+  const res = await fetch(`${apiBase}/photos?after=0`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`photos ${res.status}`);
+  const { photos } = await res.json();
+  // 送ったばかりの写真が一覧に入っていても、発表の前に点数を見せない（FR3.2）
+  await revealing;
+  return photos;
+}
+
+function setUpHistory() {
+  if (!el.history) return;
+  el.history.hidden = false;
+  history = createHistory({
+    listEl: el.historyList,
+    moreButton: el.historyMore,
+    messageEl: el.historyMessage,
+    team,
+    fetchPhotos,
+    photoUrl,
+    colorOf: (photo) => pickTier(photo.score, config ? config.tiers : [])?.color || '#ffffff',
+  });
+}
+
+function loadHistory() {
+  if (history) history.load();
+}
+
+// 発表と送信が両方終わったあとの片づけ。送信の結果の表示は待たせない
+async function finishShot({ payload, revealed }, photo) {
+  await revealed;
+  safely('履歴に足すこと', () => history && history.add({ ...photo, localImage: payload.image }));
+  safely('次のお題に変えること', () => finishTopic(payload.topic));
+}
+
 async function loadConfig() {
   const res = await fetch(`${apiBase}/config`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`config ${res.status}`);
@@ -56,6 +148,7 @@ async function loadConfig() {
   const me = config.teams.find((t) => t.id === team);
   el.teamName.textContent = me ? `${me.name} の しあわせフォト` : 'しあわせフォト';
   document.title = me ? `${me.name} しあわせフォト` : 'しあわせフォト';
+  safely('お題の表示', () => setUpTopics(config.topics));
 }
 
 // モデルの読み込み。失敗したら次の撮影でもう一度ためす。
@@ -145,7 +238,7 @@ async function scrollToResult() {
   }
 }
 
-// 演出の終わりは待たない（送信はすぐ始まる）
+// 発表の終わりは待たない（送信はすぐ始まる）。戻り値は、発表が終わると解決する Promise
 function showResult(imageUrl, score) {
   const tier = pickTier(score, config ? config.tiers : []);
   el.photo.src = imageUrl;
@@ -153,8 +246,9 @@ function showResult(imageUrl, score) {
   resetGlow(el.frame);
   el.result.hidden = false;
   scrollToResult();
-  effects.reveal({
+  return effects.reveal({
     scoreEl: el.score,
+    captionEl: el.tier,
     score,
     level: tier ? tier.level : 0,
     onReveal: () => {
@@ -194,10 +288,12 @@ async function trySend() {
   setBusy(true);
   say('おばあちゃんの がめんに おくっているよ…');
   try {
-    await send(pending);
+    const shot = pending;
+    const result = await send(shot.payload);
     pending = null;
     el.retrySend.hidden = true;
     say('おくったよ！ つぎの しゃしんも とってね。', 'success');
+    finishShot(shot, result?.photo);
   } catch (err) {
     console.error('送信に失敗:', err);
     el.retrySend.hidden = false;
@@ -207,7 +303,7 @@ async function trySend() {
   }
 }
 
-async function handleFile(file) {
+async function handleFile(file, topic) {
   effects.stop(); // 前の写真の夜空や花火を残さない
   setBusy(true);
   try {
@@ -235,9 +331,9 @@ async function handleFile(file) {
       return;
     }
     const image = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    showResult(image, score);
+    revealing = showResult(image, score);
     // 前に送れなかった写真は、新しい写真に置きかえる
-    pending = { team, score, image };
+    pending = { payload: { team, score, image, ...(topic ? { topic } : {}) }, revealed: revealing };
     el.retrySend.hidden = true;
   } catch (err) {
     console.error('撮影の処理に失敗:', err);
@@ -252,12 +348,15 @@ async function handleFile(file) {
 
 el.capture.addEventListener('click', () => {
   if (busy) return;
+  shotTopic = topicPicker ? topicPicker.current : '';
   el.input.click();
 });
 
+el.topicNext?.addEventListener('click', () => safely('べつの お題に変えること', nextTopic));
+
 el.input.addEventListener('change', () => {
   const file = el.input.files && el.input.files[0];
-  if (file) handleFile(file);
+  if (file) handleFile(file, shotTopic);
 });
 
 el.retrySend.addEventListener('click', () => {
@@ -271,12 +370,14 @@ async function start() {
     say('この ページの URL が ちがうみたい。QR コードを よみこみなおしてね。', 'error');
     return;
   }
+  safely('履歴の用意', setUpHistory);
   try {
     await loadConfig();
   } catch (err) {
     console.error('設定の読み込みに失敗:', err);
     say('つながらなかったよ。しゃしんを とると もう一度 ためすよ。', 'error');
     el.capture.disabled = false;
+    safely('履歴の読み込み', loadHistory); // 読めないことを出し、次に送れたときに取り直す
     return;
   }
   el.capture.disabled = false;
@@ -287,6 +388,8 @@ async function start() {
   } catch (err) {
     showModelError(err);
   }
+  // AI の読み込みと回線を取り合わないように、履歴はそのあとで読む
+  safely('履歴の読み込み', loadHistory);
 }
 
 start();

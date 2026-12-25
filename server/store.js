@@ -1,10 +1,10 @@
 // 写真の記録の保存と一覧（FR5、FR4）
-// 記録: { id, team, score, file, createdAt }
+// 記録: { id, team, score, file, createdAt, topic? }（topic はお題があるときだけ）
 // - 画像は <dataDir>/photos/<id>.jpg に保存する
 // - 記録の一覧は <dataDir>/photos.json に、一時ファイルへ書いてから置き換える
 // - 書き込みは1件ずつ順番に行う
 // つなぎ口（AWS の置き場と同じ。すべて非同期）:
-//   add({ team, score, image }) / list({ after }) / get(id) / readImage(record)
+//   add({ team, score, image, topic? }) / list({ after }) / get(id) / readImage(record)
 import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -48,7 +48,7 @@ export async function createStore({ dataDir }) {
     await rename(tmpFile, indexFile);
   }
 
-  function add({ team, score, image }) {
+  function add({ team, score, image, topic }) {
     if (!Buffer.isBuffer(image)) {
       return Promise.reject(new Error('add: image は Buffer である必要があります'));
     }
@@ -57,7 +57,7 @@ export async function createStore({ dataDir }) {
       const file = `${id}.jpg`;
       const filePath = path.join(photosDir, file);
       await writeFile(filePath, image);
-      const record = { id, team, score, file, createdAt: new Date().toISOString() };
+      const record = { id, team, score, file, createdAt: new Date().toISOString(), ...(topic ? { topic } : {}) };
       const nextRecords = [...records, record];
       try {
         await persist(nextRecords);

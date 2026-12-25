@@ -56,6 +56,8 @@ main { padding: 12px 16px 32px; }
   color: var(--ink); /* 夜空の間も、明るい背景の上なので濃い文字のまま */
   font-size: 1.15rem;
   text-align: center;
+  word-break: keep-all; /* ことばの間の空白で折り返す */
+  overflow-wrap: anywhere;
 }
 .message[data-kind="error"] { background: #ffd0d0; }
 .message[data-kind="warn"] { background: #fff2a8; }
@@ -73,7 +75,7 @@ main { padding: 12px 16px 32px; }
 /* 撮影ページ: 縦長の写真でも点数が一緒に見えるように、高さに上限を付ける。枠は写真に合わせて縮む */
 .result { scroll-margin-top: 24px; }
 .result .photo-frame { width: fit-content; max-width: 100%; margin: 0 auto; }
-.result .photo-frame img { width: auto; max-width: 100%; max-height: 52vh; }
+.result .photo-frame img { width: auto; max-width: 100%; max-height: 36vh; max-height: 36svh; }
 .score-line { font-size: 1.4rem; margin: 18px 0 0; line-height: 1.1; }
 .score {
   display: inline-block;
@@ -85,8 +87,126 @@ main { padding: 12px 16px 32px; }
   text-shadow: 0 3px 0 #fff, 3px 0 0 #fff, -3px 0 0 #fff, 0 -3px 0 #fff;
 }
 .tier-label { min-height: 1.5em; font-size: 1.7rem; line-height: 1.5; margin: 0; font-weight: bold; }
+/* 発表の途中の一文。幅 390px でも1行に収め、段階の名前（2.55rem）と同じ高さにして、下のボタンを動かさない */
+.tier-label.is-caption { min-height: 0; font-size: 1.35rem; line-height: 2.55rem; white-space: nowrap; }
+
+/* お題の札（FR1）。お題の長さが変わっても下のボタンが動かないように、いつも2行分の高さを取る */
+.topic-card {
+  padding: 8px 14px 10px;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 3px #ffb300;
+}
+.topic-head { display: flex; align-items: center; justify-content: space-between; }
+.topic-title { font-weight: bold; color: #a35200; }
+.topic-next {
+  min-height: 44px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: bold;
+  border: none;
+  border-radius: 999px;
+  background: var(--sub);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.topic-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.6em;
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: bold;
+  line-height: 1.3;
+  text-align: center;
+  word-break: keep-all; /* ことばの間の空白で折り返す */
+  overflow-wrap: anywhere;
+}
+
+/* 結果を見ている間は、お題の札を1段に縮める。下に残るボタンと一緒でも、写真・点数・お知らせが隠れない */
+.result:not([hidden]) ~ .actions .topic-card { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+.result:not([hidden]) ~ .actions .topic-head { order: 1; flex: none; }
+.result:not([hidden]) ~ .actions .topic-title { display: none; }
+.result:not([hidden]) ~ .actions .topic-text { flex: 1; font-size: 1.15rem; }
+
+/* 履歴（FR3〜FR3.3） */
+.history { margin-top: 36px; }
+.history h2 { margin: 0 0 12px; font-size: 1.4rem; text-align: center; }
+.history-message { margin: 0 0 12px; text-align: center; }
+.history-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.history-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0 0 8px;
+  font: inherit;
+  border: 5px solid var(--glow-color, #fff);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.history-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 12px 12px 0 0;
+  background: var(--sub);
+}
+.history-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.history-photo img:not([src]) { visibility: hidden; } /* 順番を待っている間 */
+.history-note { padding: 8px; }
+.history-score { font-size: 1.4rem; font-weight: bold; color: var(--accent); }
+.history-topic { padding: 0 6px; font-size: 0.95rem; line-height: 1.3; word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 押すと画面いっぱいに出す。もう一度押すと閉じる */
+.history-item.is-open {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  height: 100%;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  border: none;
+  border-radius: 0;
+  background: rgba(42, 27, 16, 0.95);
+  color: #fff;
+  overscroll-behavior: contain;
+  touch-action: pinch-zoom; /* うしろのページを動かさない */
+}
+.is-open .history-photo {
+  flex: 0 1 auto;
+  width: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+  border: 6px solid var(--glow-color, #fff);
+  border-radius: var(--radius);
+}
+.is-open .history-photo img { width: auto; height: auto; max-width: 100%; max-height: 72vh; object-fit: contain; }
+.is-open .history-note { padding: 48px 24px; color: var(--ink); }
+.is-open .history-score { font-size: 2.6rem; color: #ffd23f; }
+.is-open .history-topic { font-size: 1.3rem; }
+
 /* 点数とボタンは、ハートと星（effect-front）より手前に出す */
-.score-line, .tier-label, .team-page .message, .actions { position: relative; z-index: 6; }
+.score-line, .tier-label, .team-page .message { position: relative; z-index: 6; }
+/* お題と撮影ボタンは、上のほうを見ている間も画面の下に残す。下の履歴まで進むと、もとの場所に戻る */
+.actions { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 6; }
 
 /* ---- 中央端末ページ ---- */
 .board-header { text-align: center; }
@@ -114,6 +234,7 @@ main { padding: 12px 16px 32px; }
 }
 .board-team { font-weight: bold; }
 .board-score { color: var(--accent); font-weight: bold; }
+.board-topic { flex-basis: 100%; font-size: 1.1rem; line-height: 1.3; overflow-wrap: anywhere; }
 
 /* 新しく届いた写真を大きく出す表示（FR2）。--photo-ratio は写真の 幅÷高さ（board.js が入れる） */
 .board-show {
@@ -135,10 +256,20 @@ main { padding: 12px 16px 32px; }
 .board-show.is-leaving { animation: board-show-leave 0.3s ease-in forwards; }
 .board-show .photo-frame { flex: none; }
 .board-show .photo-frame img { width: min(56vw, calc(78vh * var(--photo-ratio))); }
-.board-show-text { position: relative; z-index: 6; min-width: 22vw; }
+/* 発表の途中の一文（約30vw）が入る幅をはじめから取り、写真が横に動かないようにする */
+.board-show-text { position: relative; z-index: 6; min-width: 31vw; }
 .board-show-text p { margin: 0; font-weight: bold; line-height: 1.2; }
 .board-show-team { font-size: 6vmin; }
+.board-show .board-show-topic {
+  max-width: 31vw;
+  margin: 1vmin auto 2vmin;
+  font-size: 4vmin;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .board-show .board-show-score {
+  width: fit-content;
+  margin: 0 auto;
   font-size: 24vmin;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
@@ -146,10 +277,14 @@ main { padding: 12px 16px 32px; }
 }
 .board-show-unit { font-size: 5vmin; }
 .board-show .board-show-tier { min-height: 1.2em; margin-top: 1.5vmin; font-size: 7vmin; }
+/* 段階の名前（7vmin × 1.2）と同じ高さで、1行に収める */
+.board-show .board-show-tier.is-caption { min-height: 0; font-size: min(4.6vmin, 2.3vw); line-height: 8.4vmin; white-space: nowrap; }
 
 @media (orientation: portrait) {
   .board-show { flex-direction: column; gap: 4vh; }
-  .board-show .photo-frame img { width: min(84vw, calc(52vh * var(--photo-ratio))); }
+  .board-show .photo-frame img { width: min(84vw, calc(43vh * var(--photo-ratio))); } /* お題が2行でも縦に収まる高さ */
+  .board-show .board-show-topic { max-width: 84vw; }
+  .board-show .board-show-tier.is-caption { font-size: 5vmin; }
 }
 
 @keyframes board-show-enter { from { opacity: 0; } }

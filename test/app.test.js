@@ -164,6 +164,66 @@ test('FR3.1: 設定の API が config/glow.json を読み直して返す（フ�
   assert.equal(still.status, 200);
 });
 
+test('FR1.3, NFR5: お題を付けて送ると一覧に出る。お題のない写真（古い画面）も受け付け、topic の項目は作らない', async (t) => {
+  const { base } = await startServer(t);
+  const shot = { team: 1, score: 82, image: jpegDataUrl() };
+  const longest = 'あ'.repeat(40);
+  for (const topic of ['みんなで へんがお！', '<b>ピース</b>', longest, undefined, null, '']) {
+    assert.equal((await postPhoto(base, { ...shot, topic })).status, 201, String(topic));
+  }
+  const { photos } = await (await fetch(`${base}/api/e/${KEY}/photos`)).json();
+  assert.deepEqual(photos.slice(0, 3).map((p) => p.topic), ['みんなで へんがお！', '<b>ピース</b>', longest]);
+  for (const photo of photos.slice(3)) assert.ok(!('topic' in photo));
+});
+
+test('NFR5: お題が文字列でない・41文字・制御文字入りだと 400 になり、保存されない', async (t) => {
+  const { base, dataDir } = await startServer(t);
+  for (const topic of [123, true, ['ピース'], { a: 1 }, 'あ'.repeat(41), 'ピース\nピース', '\u0000']) {
+    const res = await postPhoto(base, { team: 1, score: 82, image: jpegDataUrl(), topic });
+    assert.equal(res.status, 400, JSON.stringify(topic));
+    assert.match((await res.json()).error, /40文字以内/);
+  }
+  assert.equal(await savedCount(dataDir), 0);
+});
+
+test('FR1.2: 設定の API がお題の一覧を返す。最初は20個で、ファイルを変えると変わる', async (t) => {
+  const { base, configDir } = await startServer(t);
+  const getTopics = async () => (await (await fetch(`${base}/api/e/${KEY}/config`)).json()).topics;
+  const first = await getTopics();
+  assert.equal(new Set(first).size, 20);
+  assert.ok(first.includes('みんなで へんがお！'));
+
+  await writeFile(path.join(configDir, 'topics.json'), '["ジャンプ！"]', 'utf8');
+  assert.deepEqual(await getTopics(), ['ジャンプ！']);
+});
+
+test('NFR1: topics.json がない・壊れている・形が違うときは、ログに書いてお題なしで続け、写真も送れる', async (t) => {
+  const { base, configDir } = await startServer(t);
+  const logged = t.mock.method(console, 'error', () => {});
+  const file = path.join(configDir, 'topics.json');
+  const readConfig = async () => {
+    const res = await fetch(`${base}/api/e/${KEY}/config`);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  // 使えないお題だけを外す
+  await writeFile(file, JSON.stringify(['ピース！', 5, '', 'あ'.repeat(41), 'あ\nい']), 'utf8');
+  assert.deepEqual((await readConfig()).topics, ['ピース！']);
+  assert.equal(logged.mock.callCount(), 1);
+
+  for (const text of ['{broken', '{"topics":["ピース！"]}']) {
+    await writeFile(file, text, 'utf8');
+    assert.deepEqual((await readConfig()).topics, []);
+  }
+  await rm(file);
+  const config = await readConfig();
+  assert.deepEqual(config.topics, []);
+  assert.equal(config.tiers.length, 4);
+  assert.equal(logged.mock.callCount(), 4);
+  assert.equal((await postPhoto(base, { team: 1, score: 50, image: jpegDataUrl() })).status, 201);
+});
+
 test('EVENT_KEY が16文字より短いとアプリを作らない', async () => {
   await assert.rejects(createApp({ eventKey: 'short', dataDir: path.join(os.tmpdir(), 'unused') }), /16文字以上/);
 });

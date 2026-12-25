@@ -32,6 +32,7 @@ const JS_PATCHES = {
     ['const match = location.pathname.match(/^\\/e\\/([^/]+)\\/team\\/(\\d+)\\/?$/);',
       "const match = ['', 'mock', new URLSearchParams(location.search).get('team') || '1'];"],
     ['const apiBase = `/api/e/${key}`;', 'const apiBase = `./api/e/${key}`;'],
+    ['return `${apiBase}/photos/${photo.id}.jpg`;', 'return photo.image;'],
   ],
   'board.js': [
     ['const match = location.pathname.match(/^\\/e\\/([^/]+)\\/board\\/?$/);', "const match = ['', 'mock'];"],
@@ -65,7 +66,10 @@ async function main() {
   await mkdir(path.join(OUT, 'vendor', 'face-api', 'dist'), { recursive: true });
 
   await cp(path.join(ROOT, 'public', 'css'), path.join(OUT, 'static', 'css'), { recursive: true });
-  for (const file of ['glow.js', 'scoring.js', 'effects.js', 'board-feed.js', 'team.js', 'board.js', 'qr.js']) {
+  const jsFiles = [
+    'glow.js', 'scoring.js', 'effects.js', 'board-feed.js', 'topics.js', 'history.js', 'team.js', 'board.js', 'qr.js',
+  ];
+  for (const file of jsFiles) {
     let js = await readFile(path.join(ROOT, 'public', 'js', file), 'utf8');
     if (JS_PATCHES[file]) js = replaceExact(js, file, JS_PATCHES[file]);
     await writeFile(path.join(OUT, 'static', 'js', file), js);
@@ -85,13 +89,14 @@ async function main() {
 
   const teams = JSON.parse(await readFile(path.join(ROOT, 'config', 'teams.json'), 'utf8'));
   const { tiers } = JSON.parse(await readFile(path.join(ROOT, 'config', 'glow.json'), 'utf8'));
+  const topics = JSON.parse(await readFile(path.join(ROOT, 'config', 'topics.json'), 'utf8'));
   const items = await Promise.all(teams.map(async (t) => {
     const url = new URL(`team.html?team=${t.id}`, BASE_URL).href;
     return { team: t.id, name: t.name, url, qr: await QRCode.toDataURL(url, { margin: 1, width: 320 }) };
   }));
   const qr = { items, boardUrl: new URL('board.html', BASE_URL).href };
   await writeFile(path.join(OUT, 'mock-config.js'),
-    `window.__MOCK_CONFIG__ = ${JSON.stringify({ teams, tiers, qr })};\n`);
+    `window.__MOCK_CONFIG__ = ${JSON.stringify({ teams, tiers, topics, qr })};\n`);
   await writeFile(path.join(OUT, '.nojekyll'), '');
 
   console.log(`モックを作りました: ${path.relative(ROOT, OUT)}/（QR の URL: ${BASE_URL}）`);

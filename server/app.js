@@ -18,6 +18,7 @@ export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const JSON_BODY_LIMIT = '5.8mb';
 const TOO_LARGE_MESSAGE = '画像が大きすぎます（4MB まで）';
 const JPEG_DATA_URL_PREFIX = 'data:image/jpeg;base64,';
+const MAX_TOPIC_LENGTH = 40;
 
 // 鍵が違うときなどに返す 404。鍵が正しいかどうかは区別できないようにする。
 class NotFound extends Error {}
@@ -57,6 +58,38 @@ async function loadGlow(configDir) {
     throw new Error('config/glow.json の形が正しくありません（{ "tiers": [...] } にしてください）');
   }
   return glow.tiers;
+}
+
+// お題として使える文字列か（1〜40文字、制御文字なし、空白だけは不可）。
+// 設定と受付で同じ確かめを使うので、画面に出たお題が受付で断られることはない。
+function isTopic(value) {
+  return typeof value === 'string'
+    && value.trim() !== ''
+    && [...value].length <= MAX_TOPIC_LENGTH
+    && !/\p{Cc}/u.test(value);
+}
+
+// お題がなくても撮影はできるので、読めないときはログに書いて空の一覧を返す（NFR1）
+async function loadTopics(configDir) {
+  try {
+    const topics = await readJson(path.join(configDir, 'topics.json'));
+    if (!Array.isArray(topics)) throw new Error('config/topics.json の形が正しくありません（文字列の配列にしてください）');
+    const usable = topics.filter(isTopic);
+    if (usable.length < topics.length) {
+      console.error(`config/topics.json のお題を ${topics.length - usable.length} 個使いません（1〜${MAX_TOPIC_LENGTH}文字の文字列にしてください）`);
+    }
+    return usable;
+  } catch (err) {
+    console.error('お題を読めませんでした:', err.message);
+    return [];
+  }
+}
+
+// 写真に付いてきたお題（FR1.3、NFR5）。ないときは undefined（古い画面からの写真も受け付ける）
+function parseTopic(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (!isTopic(value)) throw new BadRequest(`お題は${MAX_TOPIC_LENGTH}文字以内の文字列にしてください`);
+  return value;
 }
 
 function parseIntStrict(value) {
@@ -181,9 +214,9 @@ export async function createApp({
   api.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   api.get('/config', wrap(async (_req, res) => {
-    const [teams, tiers] = await Promise.all([loadTeams(configDir), loadGlow(configDir)]);
+    const [teams, tiers, topics] = await Promise.all([loadTeams(configDir), loadGlow(configDir), loadTopics(configDir)]);
     res.set('Cache-Control', 'no-store');
-    res.json({ teams, tiers });
+    res.json({ teams, tiers, topics });
   }));
 
   api.post('/photos', wrap(async (req, res) => {
@@ -196,8 +229,9 @@ export async function createApp({
     if (!Number.isInteger(score) || score < 0 || score > 100) {
       throw new BadRequest('点数は 0〜100 の整数にしてください');
     }
+    const topic = parseTopic(body.topic);
     const image = decodeJpegDataUrl(body.image);
-    const photo = await store.add({ team, score, image });
+    const photo = await store.add({ team, score, image, topic });
     res.status(201).json({ photo });
   }));
 
