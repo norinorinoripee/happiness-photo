@@ -30,5 +30,13 @@
     "scope": "express",
     "status": "in-flight",
     "request": "02c629fb"
+  },
+  {
+    "uuid": "01a2acad-14fc-7f44-8a78-51df1f5e88a0",
+    "slug": "bedrock-photo-comment",
+    "dirName": "261225-bedrock-photo-comment",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "68d00cd6"
   }
 ]
