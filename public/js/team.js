@@ -1,15 +1,18 @@
 // 撮影ページ（FR1、FR1.1、FR2、FR2.1、FR3、NFR1、NFR2）
 // 流れ: お題を見て撮影 → 長い辺 1280px に縮める → 顔を判定 → 点数の発表とサーバーへの送信を同時に始める
 //       → 両方終わったら、履歴の先頭に足して次のお題に変える
-// お題と履歴は、どこで失敗しても撮影・点数・送信を止めない（safely で囲む）。
+//       → 送り終えたらサーバーに AI のひとことを頼み、できたら発表のあとに出す（撮影は待たせない）
+// お題、履歴、ひとことは、どこで失敗しても撮影・点数・送信を止めない（safely で囲む）。
 import { happinessScore } from './scoring.js';
 import { pickTier } from './glow.js';
 import { createEffects, prefersReducedMotion } from './effects.js';
 import { createTopicPicker } from './topics.js';
 import { createHistory } from './history.js';
+import { commentParts } from './comments.js';
 
 const MAX_SIDE = 1280;
 const JPEG_QUALITY = 0.85;
+const COMMENT_TIMEOUT_MS = 14000; // ひとことを待つ長さの上限（サーバーは11秒で AI を打ち切る）
 const FACE_API_URL = '/vendor/face-api/dist/face-api.esm.js';
 const MODEL_URL = '/vendor/face-api/model';
 
@@ -26,6 +29,9 @@ const el = {
   photo: document.getElementById('result-photo'),
   score: document.getElementById('result-score'),
   tier: document.getElementById('result-tier'),
+  comment: document.getElementById('result-comment'),
+  commentClear: document.getElementById('result-comment-clear'),
+  commentText: document.getElementById('result-comment-text'),
   message: document.getElementById('message'),
   capture: document.getElementById('capture-button'),
   retrySend: document.getElementById('retry-send-button'),
@@ -40,7 +46,7 @@ const el = {
   historyMore: document.getElementById('history-more-button'),
 };
 
-let config = null; // { teams, tiers, topics }
+let config = null; // { teams, tiers, topics, comments }
 let faceapi = null;
 let modelPromise = null;
 let pending = null; // まだ送れていない写真 { payload: { team, score, image, topic? }, revealed }
@@ -48,6 +54,7 @@ let busy = false;
 let topicPicker = null; // 設定を読むまでは null
 let shotTopic = ''; // 撮影ボタンを押したときに出ていたお題
 let revealing = Promise.resolve(); // いちばん新しい点数の発表が終わると解決する
+let shownShot = null; // 結果の場所に出ている写真（pending と同じもの）。次の写真を選んだら null
 let history = null;
 const effects = createEffects();
 
@@ -62,7 +69,7 @@ function setBusy(value) {
   el.retrySend.disabled = value;
 }
 
-// お題や履歴の処理を囲む。失敗しても記録だけして、撮影と送信を続ける（NFR1）
+// お題や履歴やひとことの処理を囲む。失敗しても記録だけして、撮影と送信を続ける（NFR1）
 function safely(what, fn) {
   try {
     fn();
@@ -137,6 +144,45 @@ async function finishShot({ payload, revealed }, photo) {
   await revealed;
   safely('履歴に足すこと', () => history && history.add({ ...photo, localImage: payload.image }));
   safely('次のお題に変えること', () => finishTopic(payload.topic));
+}
+
+// ---- ひとこと（FR1.1、FR2、NFR1、NFR2） ----
+
+function hideComment() {
+  if (!el.comment) return;
+  el.comment.hidden = true;
+  el.result.classList.remove('has-comment');
+}
+
+// 点数の下に出す。古い team.html で場所がないときと、出すものがないときは何もしない
+function showComment(photo) {
+  const { text, clear } = commentParts(photo);
+  if (!el.comment || !(text || clear)) return;
+  el.comment.hidden = false;
+  el.result.classList.add('has-comment');
+  el.commentClear.textContent = clear;
+  el.commentText.textContent = text;
+}
+
+// 送り終えた写真のひとことをサーバーに頼み、できたら出す。待っている間も次の写真を撮れる。
+// shotFinished は finishShot の戻り値。発表が終わり、履歴に足したあとで解決する。
+// 失敗しても記録だけして、画面には何も出さない
+async function askComment(shot, photo, shotFinished) {
+  if (!config?.comments || !photo) return;
+  try {
+    const res = await fetch(`${apiBase}/photos/${photo.id}/comment`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`comment ${res.status}`);
+    const { photo: updated } = await res.json();
+    await shotFinished;
+    // 次の写真を選んだあとに届いたひとことは、履歴にだけ足す
+    if (shownShot === shot) showComment(updated);
+    if (history) history.update(updated);
+  } catch (err) {
+    console.error('ひとことを出せませんでした:', err);
+  }
 }
 
 async function loadConfig() {
@@ -293,7 +339,8 @@ async function trySend() {
     pending = null;
     el.retrySend.hidden = true;
     say('おくったよ！ つぎの しゃしんも とってね。', 'success');
-    finishShot(shot, result?.photo);
+    const shotFinished = finishShot(shot, result?.photo);
+    askComment(shot, result?.photo, shotFinished);
   } catch (err) {
     console.error('送信に失敗:', err);
     el.retrySend.hidden = false;
@@ -305,6 +352,8 @@ async function trySend() {
 
 async function handleFile(file, topic) {
   effects.stop(); // 前の写真の夜空や花火を残さない
+  shownShot = null;
+  safely('前のひとことを消すこと', hideComment);
   setBusy(true);
   try {
     if (!config) {
@@ -334,6 +383,7 @@ async function handleFile(file, topic) {
     revealing = showResult(image, score);
     // 前に送れなかった写真は、新しい写真に置きかえる
     pending = { payload: { team, score, image, ...(topic ? { topic } : {}) }, revealed: revealing };
+    shownShot = pending;
     el.retrySend.hidden = true;
   } catch (err) {
     console.error('撮影の処理に失敗:', err);

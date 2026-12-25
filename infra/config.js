@@ -26,6 +26,9 @@ export const config = {
   cdkQualifier: 'hpphoto',
   cdkToolkitStackName: 'HappinessPhotoCDKToolkit',
   deployRoleName: 'happiness-photo-github-deploy',
+  // 写真のひとことを作る Bedrock のモデル。`jp.` で始まる名前（日本の中だけで動くもの）にする（NFR4、NFR6）。
+  // 空文字（''）にすると、ひとことの機能だけが止まる。Nova に替えるなら 'jp.amazon.nova-2-lite-v1:0'
+  commentModelId: 'jp.anthropic.claude-haiku-5-5',
   // 費用の目安（月 3 ドル、約 450 円。NFR1.3）
   budgetUsd: 3,
   // すべての資源に付けるタグ

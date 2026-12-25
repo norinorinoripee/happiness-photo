@@ -38,6 +38,25 @@ test('FR3.2: 撮った写真は先頭に入り、出ている写真を押し出�
   assert.equal(list.get(21).localImage, 'data:image/jpeg;base64,AAAA');
 });
 
+test('ひとこと FR1.2: あとから足しても、手元の画像と枚数は変わらない。知らない番号と、できなかったときは何も足さない', () => {
+  const list = createHistoryList(1);
+  list.merge(range(7));
+  list.add({ ...photo(8), localImage: 'data:,' });
+  const before = idsOf(list);
+  list.update({ ...photo(8), comment: 'きまったー！', topicClear: true });
+  assert.deepEqual(list.get(8), { ...photo(8), localImage: 'data:,', comment: 'きまったー！', topicClear: true });
+  assert.deepEqual(idsOf(list), before);
+
+  list.update({ id: 99, comment: 'だれ？' });
+  list.update(photo(7)); // ひとことができなかった記録
+  assert.equal(list.get(99), undefined);
+  assert.deepEqual(list.get(7), photo(7));
+
+  // 開き直したときは、サーバーの記録から出る
+  list.merge([{ ...photo(7), comment: 'いいかおー！' }]);
+  assert.equal(list.get(7).comment, 'いいかおー！');
+});
+
 test('FR3.1: 画像を同時に読むのは1枚まで。足した順に読む', async () => {
   const finish = [];
   const started = [];

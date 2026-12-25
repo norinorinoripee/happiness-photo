@@ -94,6 +94,28 @@ test('readImage は記録のファイル名がフォルダの外を指すとき�
   await assert.rejects(store.readImage(null), /ファイル名が正しくありません/);
 });
 
+test('FR1.2, FR1.3: ひとことを頼めるのは1枚につき1回だけ。ひとことは作り直しても残り、頼んだ印は外に出ない', async (t) => {
+  const dataDir = await tempDir(t);
+  const store = await createStore({ dataDir });
+  const saved = await store.add({ team: 1, score: 82, image: JPEG, topic: 'ばんざい！' });
+  const other = await store.add({ team: 1, score: 50, image: JPEG });
+
+  const claims = await Promise.all([store.claimComment(saved.id), store.claimComment(saved.id), store.claimComment(saved.id)]);
+  assert.deepEqual(claims.sort(), [false, false, true]);
+  assert.deepEqual(await store.get(saved.id), saved); // 頼んだだけでは、返す記録は変わらない
+
+  const updated = await store.setComment(saved.id, { comment: 'きまったー！', topicClear: true });
+  assert.deepEqual(updated, { ...saved, comment: 'きまったー！', topicClear: true });
+  await store.setComment(other.id, { comment: 'いいかおー！', topicClear: false });
+
+  const reopened = await createStore({ dataDir });
+  assert.deepEqual(await reopened.list(), [updated, { ...other, comment: 'いいかおー！' }]);
+  assert.equal(await reopened.claimComment(saved.id), false);
+
+  assert.equal(await store.claimComment(99), false);
+  await assert.rejects(store.setComment(99, { comment: 'x' }), /記録がありません/);
+});
+
 test('readImage は画像のファイルがなくなっていたらエラーにする（黙って空を返さない）', async (t) => {
   const dataDir = await tempDir(t);
   const store = await createStore({ dataDir });

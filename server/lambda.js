@@ -7,6 +7,7 @@
 //   PUBLIC_BASE_URL  QR と URL の元（https://photo.ntalab.foo）
 //   PHOTOS_BUCKET    写真の S3 の名前
 //   TABLE_NAME       記録と番号の DynamoDB の表
+//   COMMENT_MODEL_ID 写真のひとことを作る Bedrock のモデル。空なら、ひとことの機能だけが止まる（NFR6）
 //
 // 鍵は起動したときに一度だけ SSM から読み、メモリに持つ。鍵の値はログにも返事にも出さない。
 // AWS のクライアントは createHandler の引数で差し替えられる（テストでは AWS につながない）。
@@ -15,8 +16,10 @@ import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
 import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { createApp } from './app.js';
 import { createAwsStore } from './aws-store.js';
+import { createCommenter } from './commenter.js';
 
 const STARTUP_FAILED = {
   statusCode: 500,
@@ -40,7 +43,18 @@ export function validateEventKey(value) {
   return value;
 }
 
-export function createHandler({ ssm, ddb, s3, env = process.env, logger = console, configDir }) {
+// 写真のひとことを作る部品。用意できなくても、アプリはひとことなしで動かす（NFR1、NFR6）
+function commenterFor({ bedrock, env, logger }) {
+  const modelId = env.COMMENT_MODEL_ID;
+  if (!modelId) return undefined;
+  if (!bedrock) {
+    logger.error('ひとこと: Bedrock のクライアントがないので、ひとことなしで動かします');
+    return undefined;
+  }
+  return createCommenter({ client: bedrock, modelId });
+}
+
+export function createHandler({ ssm, ddb, s3, bedrock, env = process.env, logger = console, configDir }) {
   if (!ssm || !ddb || !s3) throw new Error('createHandler: ssm、ddb、s3 のクライアントが必要です');
   let ready = null;
 
@@ -61,6 +75,8 @@ export function createHandler({ ssm, ddb, s3, env = process.env, logger = consol
       store,
       configDir,
       publicBaseUrl: env.PUBLIC_BASE_URL,
+      commenter: commenterFor({ bedrock, env, logger }),
+      logger,
       // /api/healthz：鍵を読めて起動できたうえで、数え上げの項目を1回読めること（中身は返さない）
       healthCheck: async () => {
         await ddb.send(new GetCommand({ TableName: table, Key: { pk: 'counter', sk: 0 }, ConsistentRead: true }));
@@ -96,6 +112,7 @@ export async function handler(event, context) {
     ssm: new SSMClient({}),
     ddb: DynamoDBDocumentClient.from(new DynamoDBClient({})),
     s3: new S3Client({}),
+    bedrock: new BedrockRuntimeClient({ maxAttempts: 2 }),
   });
   return defaultHandler(event, context);
 }

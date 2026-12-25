@@ -1,0 +1,91 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1",
+    "FR1.1",
+    "FR1.2",
+    "FR1.3",
+    "FR1.4",
+    "FR2",
+    "FR2.1",
+    "FR2.2",
+    "NFR1",
+    "NFR2",
+    "NFR3",
+    "NFR4",
+    "NFR5",
+    "NFR6"
+  ],
+  "coverage": [
+    {
+      "id": "FR1",
+      "status": "OK",
+      "target": "server/commenter.js"
+    },
+    {
+      "id": "FR1.1",
+      "status": "OK",
+      "target": "public/js/team.js"
+    },
+    {
+      "id": "FR1.2",
+      "status": "OK",
+      "target": "public/js/board.js"
+    },
+    {
+      "id": "FR1.3",
+      "status": "OK",
+      "target": "server/aws-store.js"
+    },
+    {
+      "id": "FR1.4",
+      "status": "OK",
+      "target": "server/commenter.js"
+    },
+    {
+      "id": "FR2",
+      "status": "OK",
+      "target": "public/js/comments.js"
+    },
+    {
+      "id": "FR2.1",
+      "status": "OK",
+      "target": "server/commenter.js"
+    },
+    {
+      "id": "FR2.2",
+      "status": "OK",
+      "target": "server/app.js"
+    },
+    {
+      "id": "NFR1",
+      "status": "OK",
+      "target": "server/app.js"
+    },
+    {
+      "id": "NFR2",
+      "status": "OK",
+      "target": "public/js/team.js"
+    },
+    {
+      "id": "NFR3",
+      "status": "OK",
+      "target": "server/commenter.js"
+    },
+    {
+      "id": "NFR4",
+      "status": "OK",
+      "target": "infra/lib/app-stack.js"
+    },
+    {
+      "id": "NFR5",
+      "status": "OK",
+      "target": "infra/lib/app-stack.js"
+    },
+    {
+      "id": "NFR6",
+      "status": "OK",
+      "target": "infra/config.js"
+    }
+  ]
+}

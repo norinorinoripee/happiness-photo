@@ -148,13 +148,14 @@ test('NFR2.6, FR1: Lambda は nodejs22.x・arm64・512MB・15秒。環境変数�
         PUBLIC_BASE_URL: `https://${config.domainName}`,
         PHOTOS_BUCKET: Match.anyValue(),
         TABLE_NAME: Match.anyValue(),
+        COMMENT_MODEL_ID: config.commentModelId,
       }),
     },
   });
   const [fn] = resourcesOf(t.app, 'AWS::Lambda::Function')
     .filter((r) => r.Properties.Handler === 'server/lambda.handler');
   assert.deepEqual(Object.keys(fn.Properties.Environment.Variables).sort(),
-    ['EVENT_KEY_PARAM', 'PHOTOS_BUCKET', 'PUBLIC_BASE_URL', 'TABLE_NAME']);
+    ['COMMENT_MODEL_ID', 'EVENT_KEY_PARAM', 'PHOTOS_BUCKET', 'PUBLIC_BASE_URL', 'TABLE_NAME']);
 });
 
 test('NFR3.2, NFR2.6: HTTP API の流量の上限は 1秒 20 件・一時 40 件、統合の時間の上限は 15秒（ペイロード 2.0）', () => {
@@ -187,6 +188,54 @@ test('NFR4.8, R-02: Lambda の S3 の権限は写真の photos/* だけ。SSM �
   assert.equal(ssmStatements.length, 1);
   assert.deepEqual([].concat(ssmStatements[0].Action), ['ssm:GetParameter']);
   assert.match(JSON.stringify(ssmStatements[0].Resource), /parameter\/happiness-photo\/event-key"/);
+});
+
+// ひとことのモデルの名前だけを変えて合成する
+function synthWithCommentModel(commentModelId) {
+  const stacks = buildStacks(new App({ context: cdkJson.context }), {
+    account: ACCOUNT, hostedZoneId: HOSTED_ZONE_ID, lambdaBuildDir: LAMBDA_BUILD_DIR, budgetEmail: BUDGET_EMAIL, commentModelId,
+  });
+  return Template.fromStack(stacks.app);
+}
+
+function bedrockStatements(template) {
+  return resourcesOf(template, 'AWS::IAM::Policy')
+    .flatMap((p) => p.Properties.PolicyDocument.Statement)
+    .filter((s) => [].concat(s.Action).some((a) => /^(bedrock|aws-marketplace):/.test(a)));
+}
+
+// { 'Fn::Join': ['', [...]] } の ARN を文字列に戻す
+function arnText(value) {
+  if (typeof value === 'string') return value;
+  return value['Fn::Join'][1].map((part) => (typeof part === 'string' ? part : 'aws')).join('');
+}
+
+test('ひとこと NFR4, NFR5: 呼べるのは設定の1つのモデルだけ。日本の推論プロファイルを通したときの、東京と大阪のモデルに限る', () => {
+  const statements = bedrockStatements(t.app);
+  assert.deepEqual(statements.map((s) => [s.Sid, s.Effect, s.Action]), [
+    ['CommentProfile', 'Allow', 'bedrock:InvokeModel'],
+    ['CommentModel', 'Allow', 'bedrock:InvokeModel'],
+  ]);
+  const [profile, model] = statements;
+  const profileArn = `arn:aws:bedrock:ap-northeast-1:${ACCOUNT}:inference-profile/${config.commentModelId}`;
+  assert.equal(arnText(profile.Resource), profileArn);
+  const name = config.commentModelId.replace(/^jp\./, '');
+  assert.deepEqual(model.Resource.map(arnText), [
+    `arn:aws:bedrock:ap-northeast-1::foundation-model/${name}`,
+    `arn:aws:bedrock:ap-northeast-3::foundation-model/${name}`,
+  ]);
+  assert.equal(arnText(model.Condition.StringEquals['bedrock:InferenceProfileArn']), profileArn);
+});
+
+test('ひとこと NFR4, NFR6: jp. で始まらないモデルは合成が分かる言葉で止まる。空なら Bedrock の権限がない', () => {
+  for (const name of ['global.anthropic.claude-haiku-5-5', 'anthropic.claude-haiku-5-5']) {
+    assert.throws(() => synthWithCommentModel(name), /日本の外で処理されうる/);
+  }
+  const stopped = synthWithCommentModel('');
+  assert.deepEqual(bedrockStatements(stopped), []);
+  stopped.hasResourceProperties('AWS::Lambda::Function', {
+    Environment: { Variables: Match.objectLike({ COMMENT_MODEL_ID: '' }) },
+  });
 });
 
 test('NFR1.5, NFR6.1, NFR1.3, NFR6.4: ロググループは 30日。予算は月 3 ドル、実額 80% と見込み 100% で知らせる', () => {

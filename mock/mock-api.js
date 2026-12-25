@@ -6,6 +6,16 @@
   const DB_NAME = 'happiness-photo-mock';
   const STORE = 'photos';
 
+  // AI の代わりに出す、見本のひとこと
+  const SAMPLE_COMMENTS = [
+    'おおーっと！ みんな そろって さいこうの えがおだー！',
+    'きまったー！ カメラに むかって とびきりの ポーズです！',
+    'これは すごい！ おへやが いっきに もりあがって おります！',
+    'さあ ごらんください！ にこにこの えがおが かがやいて いるー！',
+    'でましたー！ きょう いちばんの たのしい いちまいです！',
+  ];
+  const COMMENT_DELAY_MS = 1200;
+
   function openDb() {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, 1);
@@ -33,7 +43,7 @@
   async function handle(path, init) {
     const method = (init && init.method ? init.method : 'GET').toUpperCase();
     if (path === 'config' && method === 'GET') {
-      return json(200, { teams: CONFIG.teams, tiers: CONFIG.tiers, topics: CONFIG.topics });
+      return json(200, { teams: CONFIG.teams, tiers: CONFIG.tiers, topics: CONFIG.topics, comments: true });
     }
     if (path === 'qr' && method === 'GET') {
       return json(200, CONFIG.qr);
@@ -61,6 +71,21 @@
       const id = await tx('readwrite', (s) => s.add(record));
       const { image, ...photo } = { id, ...record };
       return json(201, { photo });
+    }
+    // ひとこと：少し待ってから、見本の文を番号の順に選ぶ。2回目からは前と同じものを返す
+    const commentPath = path.match(/^photos\/(\d+)\/comment$/);
+    if (commentPath && method === 'POST') {
+      const id = Number(commentPath[1]);
+      let record = await tx('readonly', (s) => s.get(id));
+      if (!record) return json(404, { error: '見つかりません' });
+      if (!record.comment) {
+        await new Promise((resolve) => setTimeout(resolve, COMMENT_DELAY_MS));
+        const isClear = Boolean(record.topic) && id % 2 === 1; // お題のクリアは1つおきに出す
+        record = { ...record, comment: SAMPLE_COMMENTS[id % SAMPLE_COMMENTS.length], ...(isClear ? { topicClear: true } : {}) };
+        await tx('readwrite', (s) => s.put(record));
+      }
+      const { image, ...photo } = record;
+      return json(200, { photo });
     }
     if (path.startsWith('photos') && method === 'GET') {
       const after = Number(new URLSearchParams(path.split('?')[1] || '').get('after') || 0);

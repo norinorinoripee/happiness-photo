@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp, MAX_IMAGE_BYTES } from '../server/app.js';
 import { createAwsStore } from '../server/aws-store.js';
+import { CommentError } from '../server/commenter.js';
 import { createMockS3, createMockDynamo } from './helpers/aws-mocks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -311,6 +312,105 @@ test('FR4.3: healthCheck を渡すと GET /api/healthz が {"ok":true} を返す
   const plain = await startServer(t);
   assert.equal((await fetch(`${plain.base}/api/healthz`)).status, 404);
   await assert.rejects(createApp({ eventKey: KEY, dataDir: path.join(os.tmpdir(), 'unused'), healthCheck: 'yes' }), /関数/);
+});
+
+const COMMENT = 'ばんざいが きまったー！';
+
+function postComment(base, id, key = KEY) {
+  return fetch(`${base}/api/e/${key}/photos/${id}/comment`, { method: 'POST' });
+}
+
+// AI を呼ぶ部品を差し替えたサーバー。answer が関数ならそれを呼ぶ
+async function startWithCommenter(t, answer, options = {}) {
+  const calls = [];
+  const logs = [];
+  const log = (...args) => logs.push(args.join(' '));
+  const server = await startServer(t, {
+    commenter: async (input) => {
+      calls.push(input);
+      return typeof answer === 'function' ? answer(input) : answer;
+    },
+    logger: { log, error: log },
+    ...options,
+  });
+  const { photo } = await (await postPhoto(server.base, { team: 1, score: 82, image: jpegDataUrl(), topic: 'ばんざい！' })).json();
+  return { ...server, calls, logs, photo };
+}
+
+const okAnswer = { comment: COMMENT, topicClear: true, usage: { inputTokens: 2100, outputTokens: 90 } };
+
+test('FR1, FR1.3, FR2.2: ひとことを頼むと記録に足して返す。もう一度頼んでも AI は呼ばず、点数は変わらない。ログに文は出ない', async (t) => {
+  const { base, calls, logs, photo } = await startWithCommenter(t, okAnswer);
+  assert.equal((await (await fetch(`${base}/api/e/${KEY}/config`)).json()).comments, true);
+
+  const res = await postComment(base, photo.id);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const expected = { ...photo, comment: COMMENT, topicClear: true };
+  assert.deepEqual((await res.json()).photo, expected);
+  assert.deepEqual(calls, [{ image: JPEG, topic: 'ばんざい！' }]);
+
+  assert.deepEqual((await (await postComment(base, photo.id)).json()).photo, expected);
+  assert.equal(calls.length, 1);
+  const { photos } = await (await fetch(`${base}/api/e/${KEY}/photos`)).json();
+  assert.deepEqual(photos, [expected]);
+
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^ひとこと: 写真 1 できました \d+ms 入力 2100 出力 90 トークン$/);
+});
+
+test('FR1.3: 作っている途中にもう一度頼まれても、AI を呼ぶのは1回だけ', async (t) => {
+  let finish;
+  const waiting = new Promise((resolve) => { finish = () => resolve(okAnswer); });
+  const { base, calls, photo } = await startWithCommenter(t, () => waiting);
+  const first = postComment(base, photo.id);
+  while (calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  const second = await postComment(base, photo.id);
+  assert.equal(second.status, 200);
+  assert.deepEqual((await second.json()).photo, photo);
+  finish();
+  assert.equal((await (await first).json()).photo.comment, COMMENT);
+  assert.equal(calls.length, 1);
+});
+
+test('NFR1, NFR4: AI が失敗しても 200 でひとことなしの記録を返す。ログは名前と状態だけで、AWS の文やお題は出ない', async (t) => {
+  const failures = [
+    [Object.assign(new Error('arn:aws:bedrock:ap-northeast-1:123456789012:x ばんざい！'),
+      { name: 'AccessDeniedException', $metadata: { httpStatusCode: 403 } }), /できませんでした \d+ms AccessDeniedException 403$/],
+    [new CommentError('ひとことが長すぎます'), /できませんでした \d+ms CommentError ひとことが長すぎます$/],
+    [new DOMException('timeout', 'TimeoutError'), /できませんでした \d+ms TimeoutError$/],
+  ];
+  for (const [error, logged] of failures) {
+    const { base, logs, photo } = await startWithCommenter(t, () => { throw error; });
+    const res = await postComment(base, photo.id);
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).photo, photo);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], logged);
+    assert.doesNotMatch(logs[0], /123456789012|ばんざい/);
+    // そのあとの写真も、今までどおり送れる
+    assert.equal((await postPhoto(base, { team: 1, score: 50, image: jpegDataUrl() })).status, 201);
+  }
+});
+
+test('NFR5, FR1.3, NFR6: 鍵が違う・番号がないと 404。10分をすぎた写真と、機能を止めたときは AI を呼ばずに 200', async (t) => {
+  let clock = Date.now();
+  const { base, calls, photo } = await startWithCommenter(t, okAnswer, { now: () => clock });
+  assert.equal((await postComment(base, photo.id, 'wrong-key-0123456789abcdef')).status, 404);
+  for (const id of [99, 'x', '1.5', '-1']) assert.equal((await postComment(base, id)).status, 404, String(id));
+
+  clock = Date.parse(photo.createdAt) + 10 * 60 * 1000 + 1;
+  const old = await postComment(base, photo.id);
+  assert.equal(old.status, 200);
+  assert.deepEqual((await old.json()).photo, photo);
+  assert.equal(calls.length, 0);
+
+  const stopped = await startServer(t);
+  assert.equal((await (await fetch(`${stopped.base}/api/e/${KEY}/config`)).json()).comments, false);
+  const sent = await (await postPhoto(stopped.base, { team: 1, score: 50, image: jpegDataUrl() })).json();
+  const res = await postComment(stopped.base, sent.photo.id);
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).photo, sent.photo);
 });
 
 test('NFR5.2: 置き場を差し替えたアプリ（S3 と DynamoDB の置き場）でも、送る・一覧・画像の取得が動く', async (t) => {

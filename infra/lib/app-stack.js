@@ -18,10 +18,14 @@ import { HttpApi } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { config } from '../config.js';
 
+// 日本の中だけで動く推論プロファイルの名前の頭と、その呼び先（東京と大阪）
+const JAPAN_PROFILE_PREFIX = 'jp.';
+const JAPAN_MODEL_REGIONS = ['ap-northeast-1', 'ap-northeast-3'];
+
 export class AppStack extends Stack {
   constructor(scope, id, props) {
     super(scope, id, props);
-    const { hostedZone, domainName, certificate, photosBucket, table, lambdaBuildDir, budgetEmail } = props;
+    const { hostedZone, domainName, certificate, photosBucket, table, lambdaBuildDir, budgetEmail, commentModelId } = props;
 
     // ---- 部品の S3（画面の JS・CSS と face-api のモデル）----
     // 非公開。CloudFront の OAC だけが読める。中身は GitHub Actions が aws s3 sync で書く。
@@ -57,6 +61,8 @@ export class AppStack extends Stack {
         PUBLIC_BASE_URL: `https://${domainName}`,
         PHOTOS_BUCKET: photosBucket.bucketName,
         TABLE_NAME: table.tableName,
+        // 写真のひとことを作る Bedrock のモデル。空なら、ひとことの機能だけが止まる
+        COMMENT_MODEL_ID: commentModelId,
       },
       description: 'happiness-photo app (Express on Lambda)',
     });
@@ -75,6 +81,7 @@ export class AppStack extends Stack {
       actions: ['ssm:GetParameter'],
       resources: [eventKeyParamArn],
     }));
+    if (commentModelId) this.allowCommentModel(fn, commentModelId);
 
     // ---- API Gateway HTTP API ----
     const api = new HttpApi(this, 'HttpApi', {
@@ -223,5 +230,37 @@ export class AppStack extends Stack {
     this.assetsBucket = assetsBucket;
     this.distribution = distribution;
     this.fn = fn;
+  }
+
+  // ひとことのモデルを呼ぶ権限（このモデルだけ。NFR4、NFR5）。
+  // 推論プロファイルが東京か大阪のモデルに振り分けるので、両方のモデルも要る。
+  // モデルをじかに呼ぶことは許さず、このプロファイルを通したときだけにする。
+  // Marketplace の権限は付けない（利用登録は、人が Bedrock の画面で一度だけする。infra/README.md）
+  allowCommentModel(fn, commentModelId) {
+    if (!commentModelId.startsWith(JAPAN_PROFILE_PREFIX)) {
+      throw new Error(`AppStack: commentModelId（${commentModelId}）が jp. で始まっていません。写真が日本の外で処理されうるので、jp. で始まる推論プロファイルの名前にしてください（infra/config.js）。`);
+    }
+    const profileArn = this.formatArn({
+      service: 'bedrock',
+      resource: 'inference-profile',
+      resourceName: commentModelId,
+    });
+    fn.addToRolePolicy(new iam.PolicyStatement({
+      sid: 'CommentProfile',
+      actions: ['bedrock:InvokeModel'],
+      resources: [profileArn],
+    }));
+    fn.addToRolePolicy(new iam.PolicyStatement({
+      sid: 'CommentModel',
+      actions: ['bedrock:InvokeModel'],
+      resources: JAPAN_MODEL_REGIONS.map((region) => this.formatArn({
+        service: 'bedrock',
+        region,
+        account: '', // モデルは AWS のもので、アカウントの番号が付かない
+        resource: 'foundation-model',
+        resourceName: commentModelId.slice(JAPAN_PROFILE_PREFIX.length),
+      })),
+      conditions: { StringEquals: { 'bedrock:InferenceProfileArn': profileArn } },
+    }));
   }
 }
