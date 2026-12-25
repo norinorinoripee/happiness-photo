@@ -38,3 +38,7 @@ X. Other (please specify)
 ## 戻し方
 
 pull request #9 を Revert する。急ぐときは「AWS に配る」を手で実行し、`ref` に前の版 `abb8d67` を入れる（`261216-aws-deploy` の `operation/deployment-pipeline/rollback-runbook.md`）。
+
+## マージの承認
+
+2026-12-25、本人が pull request #9 のマージと本番への配布を承認した（「いいよ」）。
