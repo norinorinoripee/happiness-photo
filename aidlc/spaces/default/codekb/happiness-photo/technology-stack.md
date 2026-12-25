@@ -30,7 +30,9 @@
 
 - 撮影は、`capture="environment"` を付けたファイル選択でカメラを開きます。
 - 画像の縮小は Canvas で行います。
-- 光る演出は CSS だけです（`box-shadow`、`filter`、グラデーション、`@keyframes`）。アニメーションのライブラリはありません。
+- 光は CSS（`box-shadow`、`conic-gradient`、`@property`、`@keyframes`）、ハートと星と花火は Canvas と `requestAnimationFrame` で描きます。アニメーションのライブラリも、音もありません。
+- 端末の「動きを減らす」設定（`prefers-reduced-motion`）を CSS と JS の両方で見ます。
+- 撮影ページと中央端末は、ブラウザに何も保存しません。
 - モックは IndexedDB を使います。
 
 ## 基盤と道具

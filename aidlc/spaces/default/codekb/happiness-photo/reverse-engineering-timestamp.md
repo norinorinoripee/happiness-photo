@@ -2,18 +2,18 @@
 
 ## Run Record
 
-- Date: 2026-12-24
-- Commit: b2f9e72e07a469239f377b1a7f24e7bdf21462ac
+- Date: 2026-12-25
+- Commit: ed864edf446c47d30b4dff1b6b7ff55e03adc1e7
 
-リポジトリ全体を初めて調べた記録です。2つの `package-lock.json` は、直接の依存の版だけを確かめました。
+リポジトリ全体を調べ直した記録です。前の記録の文章は、今のコードと突き合わせて、合っているものを使いました。2つの `package-lock.json` は、直接の依存の版だけを確かめました。
 
 ## Scope of Analysis
 
 ```yaml
 scope_version: 1
 kind: full
-intent: glow-animation
-fingerprint: e9d0dd040b3c7454c4e4554227e6004442abcfa4
+intent: history-topic-reveal
+fingerprint: 711453ba2117916325010191c6ce57a827f6062b
 analyzed:
   paths:
     - ./
@@ -22,6 +22,8 @@ analyzed:
     - 中央端末ページ
     - QR ページ
     - 光り方の部品
+    - 点数の演出
+    - 届いた写真の順番
     - 点数の計算
     - 共通の見た目
     - アプリ本体

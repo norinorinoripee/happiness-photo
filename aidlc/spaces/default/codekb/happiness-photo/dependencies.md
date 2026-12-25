@@ -8,7 +8,10 @@
 flowchart TD
   team["team.js"] --> glow["glow.js"]
   team --> scoring["scoring.js"]
+  team --> effects["effects.js"]
   board["board.js"] --> glow
+  board --> effects
+  board --> feed["board-feed.js"]
   index["server/index.js"] --> app["server/app.js"]
   lambda["server/lambda.js"] --> app
   lambda --> awsstore["server/aws-store.js"]
@@ -21,14 +24,16 @@ flowchart TD
   appstack --> conf
 ```
 
-文字での説明：撮影ページは光り方と点数の部品を、中央端末は光り方の部品を使います。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
+文字での説明：撮影ページは光り方、演出、点数の部品を、中央端末は光り方、演出、写真の順番の部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
 
 ## import ではないつながり
 
 | 使う側 | 頼っているもの |
 |---|---|
 | `team.js` | 実行時に `/vendor/face-api/` から読む JS とモデル |
-| `team.js`、`board.js` | `glow.css` のクラスの名前 `glow-level-0`〜`3` と `--glow-color` |
+| `team.js`、`board.js` | `glow.css` のクラスの名前 `glow-level-0`〜`3`、`glow-wait` と `--glow-color` |
+| `effects.js` | `glow.css` のクラスの名前 `is-counting`、`effect-canvas`、`effect-front`、`effect-night`、`is-night` |
+| `team.js` | `team.html` の要素の id。見つからない要素の扱いはない |
 | `build-mock.js` | `public/js/` のファイルの名前と、特定の行の文字 |
 | `infra/lib/app-stack.js` | `build-lambda.js` が作る `.lambda-build/` |
 | `deploy-aws.yml` | App スタックの出力 `AssetsBucketName`、`DistributionId` |
