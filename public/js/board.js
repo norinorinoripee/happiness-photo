@@ -7,7 +7,7 @@ import { createEffects } from './effects.js';
 const POLL_MS = 3000;
 const PRELOAD_MS = 1000; // 大きく出す前に、写真の読み込みを待つ長さの上限
 const LEAVE_MS = 300; // 大きな表示が消えていく長さ（app.css の board-show-leave と同じ）
-const COUNT_MS = 700; // 大きな表示での数え上げの長さの上限
+const COUNT_RATE = 0.4; // 大きく出す時間のうち、点数の発表に使う割合
 
 const match = location.pathname.match(/^\/e\/([^/]+)\/board\/?$/);
 const key = match ? match[1] : '';
@@ -47,6 +47,11 @@ function textElement(tag, className, text) {
   return element;
 }
 
+// お題は文字としてだけ出す。お題のない写真では何も足さない（FR1.3、NFR5）
+function topicElements(tag, className, photo) {
+  return photo.topic ? [textElement(tag, className, `おだい：${photo.topic}`)] : [];
+}
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function renderItem(photo) {
@@ -73,6 +78,7 @@ function renderItem(photo) {
     textElement('span', 'board-score', `${photo.score} てん`),
   );
   if (tier.label) caption.append(textElement('span', 'board-tier', tier.label));
+  caption.append(...topicElements('span', 'board-topic', photo));
 
   li.append(frame, caption);
   return li;
@@ -120,6 +126,7 @@ function createBigView(photo) {
   text.className = 'board-show-text';
   text.append(
     textElement('p', 'board-show-team', teamName(photo.team)),
+    ...topicElements('p', 'board-show-topic', photo),
     score,
     textElement('p', 'board-show-unit', 'てん'),
     label,
@@ -135,9 +142,10 @@ async function showBig(photo, ms) {
   await Promise.race([view.ready, wait(PRELOAD_MS)]);
   try {
     document.body.append(view.layer);
-    const countMs = Math.min(COUNT_MS, ms * 0.2);
+    const countMs = ms * COUNT_RATE;
     effects.reveal({
       scoreEl: view.score,
+      captionEl: view.label,
       score: photo.score,
       level: tier.level,
       countMs,

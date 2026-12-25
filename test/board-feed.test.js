@@ -22,8 +22,9 @@ function recorder({ show, add } = {}) {
 }
 
 test('FR2.1: 待っている枚数が多いほど、1枚を出す時間が短い', () => {
-  const cases = [[0, 4500], [1, 3500], [2, 3500], [3, 2500], [9, 2500], [10, 1500], [50, 1500]];
+  const cases = [[0, 6500], [1, 5000], [2, 5000], [3, 3000], [9, 3000], [10, 1500], [50, 1500]];
   for (const [waiting, ms] of cases) assert.equal(showMsFor(waiting), ms, `waiting=${waiting}`);
+  assert.ok(showMsFor(0) <= 8000); // FR2.2: 1枚だけなら、大きく出てから8秒以内に一覧へ
 });
 
 test('FR2.2: 最初に受け取った写真は、大きく出さずに番号の順で一覧に足す', async () => {
@@ -39,7 +40,7 @@ test('FR2, FR2.1: あとから4枚が同時に届くと、1枚ずつ順に大き
   feed.receive([photo(4), photo(2), photo(1), photo(3)]);
   await settle();
   assert.deepEqual(log, [
-    'show 1 2500', 'add 1', 'show 2 3500', 'add 2', 'show 3 3500', 'add 3', 'show 4 4500', 'add 4',
+    'show 1 3000', 'add 1', 'show 2 5000', 'add 2', 'show 3 5000', 'add 3', 'show 4 6500', 'add 4',
   ]);
 });
 
@@ -50,10 +51,10 @@ test('FR2.1: 出している間に届いた写真は、前の写真が終わる�
   feed.receive([photo(1)]);
   feed.receive([photo(2)]); // 1枚目を待たずにすぐ戻る
   await settle();
-  assert.deepEqual(log, ['show 1 4500']);
+  assert.deepEqual(log, ['show 1 6500']);
   finish[0]();
   await settle();
-  assert.deepEqual(log, ['show 1 4500', 'add 1', 'show 2 4500']);
+  assert.deepEqual(log, ['show 1 6500', 'add 1', 'show 2 6500']);
   finish[1]();
   await settle();
   assert.equal(log.at(-1), 'add 2');

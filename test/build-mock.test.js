@@ -27,7 +27,18 @@ test('お試しページに、画面の JS が読む部品がすべて入る', a
   assert.ok(imports['board.js'].includes('./effects.js'));
   assert.ok(imports['board.js'].includes('./board-feed.js'));
 
-  // 写真はサーバーではなく、ブラウザの中の記録から出す
-  const board = await readFile(path.join(jsDir, 'board.js'), 'utf8');
-  assert.ok(board.includes('return photo.image;'));
+  assert.ok(imports['team.js'].includes('./topics.js'));
+  assert.ok(imports['team.js'].includes('./history.js'));
+
+  // 写真はサーバーではなく、ブラウザの中の記録から出す（中央端末と履歴）
+  for (const file of ['board.js', 'team.js']) {
+    const source = await readFile(path.join(jsDir, file), 'utf8');
+    assert.ok(source.includes('return photo.image;'), file);
+    assert.ok(!source.includes('/photos/${photo.id}.jpg'), file);
+  }
+
+  // お題は config/topics.json と同じものが入る
+  const topics = JSON.parse(await readFile(new URL('../config/topics.json', import.meta.url), 'utf8'));
+  const config = await readFile(path.join(out, 'mock-config.js'), 'utf8');
+  assert.ok(config.includes(`"topics":${JSON.stringify(topics)}`));
 });

@@ -2,7 +2,7 @@
 // 本物のページの JS が呼ぶ /api/e/<key>/... への fetch を横取りし、
 // このブラウザの IndexedDB に写真と点数を残す。ほかの端末とは共有しない。
 (() => {
-  const CONFIG = window.__MOCK_CONFIG__; // build-mock.js が埋め込む { teams, tiers, qr }
+  const CONFIG = window.__MOCK_CONFIG__; // build-mock.js が埋め込む { teams, tiers, topics, qr }
   const DB_NAME = 'happiness-photo-mock';
   const STORE = 'photos';
 
@@ -33,7 +33,7 @@
   async function handle(path, init) {
     const method = (init && init.method ? init.method : 'GET').toUpperCase();
     if (path === 'config' && method === 'GET') {
-      return json(200, { teams: CONFIG.teams, tiers: CONFIG.tiers });
+      return json(200, { teams: CONFIG.teams, tiers: CONFIG.tiers, topics: CONFIG.topics });
     }
     if (path === 'qr' && method === 'GET') {
       return json(200, CONFIG.qr);
@@ -45,10 +45,19 @@
       if (!Number.isInteger(body.score) || body.score < 0 || body.score > 100) {
         return json(400, { error: '点数は 0〜100 の整数にしてください' });
       }
+      if (body.topic && (typeof body.topic !== 'string' || [...body.topic].length > 40)) {
+        return json(400, { error: 'お題は40文字以内の文字列にしてください' });
+      }
       if (typeof body.image !== 'string' || !body.image.startsWith('data:image/jpeg;base64,')) {
         return json(400, { error: '画像は JPEG の data URL で送ってください' });
       }
-      const record = { team: Number(body.team), score: body.score, image: body.image, createdAt: new Date().toISOString() };
+      const record = {
+        team: Number(body.team),
+        score: body.score,
+        image: body.image,
+        createdAt: new Date().toISOString(),
+        ...(body.topic ? { topic: body.topic } : {}),
+      };
       const id = await tx('readwrite', (s) => s.add(record));
       const { image, ...photo } = { id, ...record };
       return json(201, { photo });

@@ -1,0 +1,25 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["FR1", "FR1.1", "FR1.2", "FR1.3", "FR1.4", "FR2", "FR2.1", "FR2.2", "FR2.3", "FR3", "FR3.1", "FR3.2", "FR3.3", "NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6"],
+  "coverage": [
+    { "id": "FR1", "status": "OK", "target": "public/js/topics.js" },
+    { "id": "FR1.1", "status": "OK", "target": "public/js/topics.js" },
+    { "id": "FR1.2", "status": "OK", "target": "config/topics.json" },
+    { "id": "FR1.3", "status": "OK", "target": "server/app.js" },
+    { "id": "FR1.4", "status": "OK", "target": "public/js/scoring.js" },
+    { "id": "FR2", "status": "OK", "target": "public/js/effects.js" },
+    { "id": "FR2.1", "status": "OK", "target": "public/js/effects.js" },
+    { "id": "FR2.2", "status": "OK", "target": "public/js/board-feed.js" },
+    { "id": "FR2.3", "status": "OK", "target": "public/js/effects.js" },
+    { "id": "FR3", "status": "OK", "target": "public/js/history.js" },
+    { "id": "FR3.1", "status": "OK", "target": "public/js/history.js" },
+    { "id": "FR3.2", "status": "OK", "target": "public/js/team.js" },
+    { "id": "FR3.3", "status": "OK", "target": "public/js/history.js" },
+    { "id": "NFR1", "status": "OK", "target": "public/js/team.js" },
+    { "id": "NFR2", "status": "OK", "target": "public/js/team.js" },
+    { "id": "NFR3", "status": "OK", "target": "public/js/effects.js" },
+    { "id": "NFR4", "status": "OK", "target": "public/js/effects.js" },
+    { "id": "NFR5", "status": "OK", "target": "server/app.js" },
+    { "id": "NFR6", "status": "OK", "target": "public/js/history.js" }
+  ]
+}

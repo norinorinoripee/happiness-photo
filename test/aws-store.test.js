@@ -49,6 +49,19 @@ test('FR2: 1枚を受け付けると、画像は S3 の photos/ に、記録と�
   assert.ok(ddb.calls.filter((c) => c.input.Key?.pk === 'counter').every((c) => c.input.ConsistentRead === true));
 });
 
+test('FR1.3: お題は DynamoDB の記録に残り、一覧と取得で返る。お題のない記録には topic の項目がない', async () => {
+  const { store, ddb } = setup();
+  const saved = await store.add({ team: 1, score: 82, image: JPEG, topic: 'みんなで へんがお！' });
+  await store.add({ team: 1, score: 50, image: JPEG });
+
+  assert.equal(ddb.items.get('photo#1').topic, 'みんなで へんがお！');
+  assert.deepEqual(await store.get(1), saved);
+  const [withTopic, without] = await store.list();
+  assert.equal(withTopic.topic, 'みんなで へんがお！');
+  assert.ok(!('topic' in without));
+  assert.ok(!('topic' in ddb.items.get('photo#2')));
+});
+
 test('FR2.1: 番号は 1 から順に付く', async () => {
   const { store } = setup();
   const ids = [];

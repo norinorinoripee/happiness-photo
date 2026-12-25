@@ -5,6 +5,81 @@
 - 表情の判定は、撮ったスマホのブラウザの中で行います（`@vladmandic/face-api`）。判定の部品とモデルはこのサーバーから配るので、外部の CDN は使いません。
 - 写真と点数はサーバーの `data/` に残ります。サーバーを止めて起動し直しても消えません。
 
+## 構成図
+
+本番（`https://photo.ntalab.foo`）の構成です。
+
+### 写真を撮って、中央端末に出るまで
+
+```mermaid
+flowchart TB
+  phone["📱 撮影ページ<br/>スマホ 4台<br/><b>⭐ ここで AI が採点</b><br/>いちばん笑顔の人の<br/>表情が点数になる"]
+  board["🖥️ 中央端末<br/>3秒ごとに<br/>新しい写真をたずねる"]
+  cf["CloudFront（世界共通）<br/>photo.ntalab.foo の入口"]
+  phone ==>|"写真と点数を送る"| cf
+  board ==>|"新しい写真を受け取る"| cf
+  subgraph TOKYO["AWS 東京"]
+    assets[("S3 部品<br/>画面の JS・CSS<br/>採点 AI のモデル")]
+    api["API Gateway<br/>1秒 20件まで"]
+    fn["Lambda<br/>Express アプリ"]
+    photos[("S3 写真<br/>JPEG")]
+    table[("DynamoDB<br/>点数・チーム・番号")]
+    ssm["SSM<br/>イベントの鍵"]
+  end
+  cf -->|"画面の部品"| assets
+  cf -->|"ページと API"| api
+  api --> fn
+  fn -->|"写真"| photos
+  fn -->|"記録"| table
+  fn -->|"起動時に読む"| ssm
+  subgraph SUPPORT["AWS 裏方"]
+    direction LR
+    dns["Route 53<br/>ドメイン名"]
+    acm["ACM<br/>HTTPS の証明書"]
+    logs["CloudWatch Logs<br/>ログ 30日"]
+    budget["Budgets<br/>月 3 ドルの見張り"]
+  end
+  photos ~~~ dns
+  photos ~~~ acm
+  table ~~~ logs
+  ssm ~~~ budget
+  classDef dev fill:#ffe1b3,stroke:#c98a2b,color:#3b2a1a
+  classDef edge fill:#e3d7ff,stroke:#7a5cc9,color:#2b1b57
+  classDef run fill:#ffd9c7,stroke:#d9622b,color:#4a1d08
+  classDef data fill:#d4f0da,stroke:#3f9a55,color:#12391d
+  classDef sup fill:#e6ebf2,stroke:#54657d,color:#1b2736
+  class phone,board dev
+  class cf,api edge
+  class fn run
+  class assets,photos,table,ssm data
+  class dns,acm,logs,budget sup
+  style TOKYO fill:#f7f9fc,stroke:#6b7a90,color:#1f2a3a
+  style SUPPORT fill:#ffffff,stroke:#6b7a90,color:#1f2a3a
+```
+
+<sub>出典：infra/lib/app-stack.js:36,47,66,71,74,80,97,131,136,156,190、infra/lib/data-stack.js:14,32、infra/lib/cert-stack.js:16、public/js/team.js:115、public/js/scoring.js:15、public/js/board.js:7 @ abb8d67</sub>
+
+### マージしてから本番に出るまで
+
+```mermaid
+flowchart TB
+  merge["main にマージ"] --> test["GitHub Actions<br/>テスト"]
+  merge --> pages["GitHub Pages<br/>お試しページを公開"]
+  test -->|"通ったら"| oidc["OIDC で AWS に入る<br/>一時的な許可だけを借り<br/>AWS の鍵は置かない"]
+  oidc --> sync["S3 部品 に<br/>画面の JS・CSS を書く"]
+  sync --> cdk["cdk deploy<br/>Lambda などを更新"]
+  cdk --> inv["CloudFront に残った<br/>古い JS・CSS を無効化"]
+  inv --> smoke["スモークテスト<br/>photo.ntalab.foo が<br/>200 を返すか"]
+  classDef gh fill:#e6ebf2,stroke:#54657d,color:#1b2736
+  classDef aws fill:#ffd9c7,stroke:#d9622b,color:#4a1d08
+  classDef ok fill:#d4f0da,stroke:#3f9a55,color:#12391d
+  class merge,test,pages gh
+  class oidc,sync,cdk,inv aws
+  class smoke ok
+```
+
+<sub>出典：.github/workflows/deploy-aws.yml:40,83,128,138,143,150、.github/workflows/pages-mock.yml @ abb8d67</sub>
+
 ## 用意するもの
 
 - Node.js 22 以上、npm
@@ -67,9 +142,15 @@ QR コードの URL は、QR ページを開いたときのアドレス（ホス
 - `color`：光の色
 - `level`：光り方の強さと飾り。`0`（ほんのり。弱い光だけ）、`1`（ふんわり。ハートと星が少し）、`2`（きらきら。ハートと星がたくさん）、`3`（まぶしい。虹色の枠、夜空、花火）。光の見た目は `public/css/glow.css`、飾りの数と長さは `public/js/effects.js`
 
-端末の「動きを減らす」設定がオンのときは、飾りと点数の数え上げをやめて、光と点数だけを出します。
+点数は「ひとけたずつ」発表します。2つの数字が回り、先に一の位、最後に前の数字が止まります。止まった瞬間に、どの段階でも星がはじけます。発表の長さは、スマホは `public/js/effects.js`、中央端末は `public/js/board-feed.js` で決めています。
+
+端末の「動きを減らす」設定がオンのときは、飾りと数字の回転をやめて、光と点数だけを出します。
 
 保存したら、撮影ページと中央端末を再読み込みすると新しい設定になります。サーバーの再起動はいりません。チームの名前は `config/teams.json` で変えられます。
+
+## お題の変え方
+
+撮影ページに出るお題は `config/topics.json` に書きます。1つ40文字までの文字列の配列です。保存して撮影ページを再読み込みすると変わります。空の一覧（`[]`）にすると、お題は出ません。
 
 ## テスト
 

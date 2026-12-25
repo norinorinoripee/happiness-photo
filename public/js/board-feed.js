@@ -2,12 +2,12 @@
 // 最初の読み込みは一覧に並べるだけ。そのあとに届いた写真は、1枚ずつ大きく出してから一覧に足す。
 // DOM には触らない。大きく出す処理（show）と一覧に足す処理（add）は外から渡す。
 
-// 1枚を大きく出す時間。うしろで待っている枚数が多いほど短くする。
+// 1枚を大きく出す時間（はじめの4割が点数の発表）。うしろで待っている枚数が多いほど短くする。
 export function showMsFor(waiting) {
   if (waiting >= 10) return 1500;
-  if (waiting >= 3) return 2500;
-  if (waiting >= 1) return 3500;
-  return 4500;
+  if (waiting >= 3) return 3000;
+  if (waiting >= 1) return 5000;
+  return 6500;
 }
 
 const byId = (a, b) => a.id - b.id;

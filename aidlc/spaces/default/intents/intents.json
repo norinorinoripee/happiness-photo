@@ -22,5 +22,13 @@
     "scope": "express",
     "status": "complete",
     "request": "08cd59c4"
+  },
+  {
+    "uuid": "01a2aac8-5af0-7fff-b02f-411155c8aee0",
+    "slug": "history-topic-reveal",
+    "dirName": "261225-history-topic-reveal",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "02c629fb"
   }
 ]

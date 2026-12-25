@@ -1,15 +1,16 @@
 // AWS の置き場：写真の画像は S3、記録と番号は DynamoDB（FR2、FR2.1、FR6、NFR2.5、NFR3.5、NFR3.6）
 // つなぎ口は手元の置き場（server/store.js）と同じ（すべて非同期）:
-//   add({ team, score, image }) -> Promise<record>
-//   list({ after })             -> Promise<record[]>  番号の小さい順
-//   get(id)                     -> Promise<record | null>
-//   readImage(record)           -> Promise<Buffer>
-// 記録: { id, team, score, file, createdAt }（file は S3 のキー photos/<UUID>.jpg）
+//   add({ team, score, image, topic? }) -> Promise<record>
+//   list({ after })                     -> Promise<record[]>  番号の小さい順
+//   get(id)                             -> Promise<record | null>
+//   readImage(record)                   -> Promise<Buffer>
+// 記録: { id, team, score, file, createdAt, topic? }（file は S3 のキー photos/<UUID>.jpg。
+//       topic はお題があるときだけ）
 //
 // Lambda は複数が同時に動くので、番号はメモリに持たず DynamoDB の1つの項目でだけ数える。
 // 表の項目:
 //   番号の数え上げ: pk="counter", sk=0, n=最後に使った番号
-//   写真の記録:     pk="photo",   sk=番号, team, score, file, createdAt
+//   写真の記録:     pk="photo",   sk=番号, team, score, file, createdAt, topic（あるときだけ）
 // 数え上げと記録を1つのトランザクションで書くので、番号 N の記録が見えるときは、
 // N より小さい番号の記録もすべて見える（after での取りこぼしが起きない）。
 import { randomUUID } from 'node:crypto';
@@ -32,8 +33,11 @@ const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // 10〜50ミリ秒のばらつき
 const defaultBackoff = () => 10 + Math.random() * 40;
 
+// お題がない記録には、topic の項目を作らない
+const topicOf = ({ topic }) => (topic ? { topic } : {});
+
 function toRecord(item) {
-  return { id: item.sk, team: item.team, score: item.score, file: item.file, createdAt: item.createdAt };
+  return { id: item.sk, team: item.team, score: item.score, file: item.file, createdAt: item.createdAt, ...topicOf(item) };
 }
 
 export function createAwsStore({
@@ -86,6 +90,7 @@ export function createAwsStore({
           score: record.score,
           file: record.file,
           createdAt: record.createdAt,
+          ...topicOf(record),
         },
         ConditionExpression: 'attribute_not_exists(pk)',
       },
@@ -93,7 +98,7 @@ export function createAwsStore({
     return ddb.send(new TransactWriteCommand({ TransactItems: [bump, put] }));
   }
 
-  async function add({ team, score, image }) {
+  async function add({ team, score, image, topic }) {
     if (!Buffer.isBuffer(image)) throw new Error('add: image は Buffer である必要があります');
     if (!Number.isInteger(team) || !Number.isInteger(score)) throw new Error('add: team と score は整数にしてください');
 
@@ -106,7 +111,7 @@ export function createAwsStore({
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         // 2. 数え上げを強い整合で読む
         const counter = await readCounter();
-        const record = { id: counter.n + 1, team, score, file, createdAt };
+        const record = { id: counter.n + 1, team, score, file, createdAt, ...topicOf({ topic }) };
         try {
           // 3. 数え上げと記録を1つのトランザクションで書く
           await claimNumber(counter, record);
