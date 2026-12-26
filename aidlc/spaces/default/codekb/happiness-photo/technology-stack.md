@@ -22,10 +22,14 @@
 | @codegenie/serverless-express | 4.17.1 | Express と Lambda のつなぎ |
 | @aws-sdk/client-s3、client-dynamodb | 3.1194.0 | S3 と DynamoDB |
 | @aws-sdk/client-ssm、lib-dynamodb | 3.1194.0 | SSM、DynamoDB の書類の形 |
-| @aws-sdk/client-bedrock-runtime | なし | まだ入っていない |
+| @aws-sdk/client-bedrock-runtime | 3.1197.0 | Bedrock の Converse でひとことを作る |
 | aws-cdk-lib | 2.279.0 | AWS の構成 |
 | aws-cdk | 2.1151.0 | CDK のコマンド |
 | constructs | 10.8.1 | CDK の土台 |
+
+## AI のモデル
+
+ひとことのモデルは Amazon Nova 2 Lite（`jp.amazon.nova-2-lite-v1:0`）です。`infra/config.js` の `commentModelId` で決め、Lambda の環境変数 `COMMENT_MODEL_ID` に渡ります。笑顔の判定は、これとは別にブラウザの face-api が行います。
 
 ## ブラウザの機能
 

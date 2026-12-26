@@ -38,5 +38,13 @@
     "scope": "express",
     "status": "complete",
     "request": "68d00cd6"
+  },
+  {
+    "uuid": "01a2b02f-23ab-79d7-bdbb-8b6689de030b",
+    "slug": "trial-fixes",
+    "dirName": "261226-trial-fixes",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "20d1f6cf"
   }
 ]
