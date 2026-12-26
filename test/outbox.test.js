@@ -54,3 +54,19 @@ test('FR2: 通信そのものができないときは、残りを試さずに全
   assert.equal(await flush(), 3);
   assert.deepEqual(tried, ['C']);
 });
+
+test('セッション FR4.1, FR4.2, FR5: 閉じている（409）・URL が使えない（404）ときは残りを試さずに全部残し、また開いたら全部送る', async () => {
+  for (const status of [409, 404]) {
+    const { failures, tried, sent, outbox, flush } = setUp();
+    for (const shot of ['A', 'B', 'C']) {
+      failures.set(shot, Object.assign(new Error('断られた'), { status }));
+      outbox.add(shot);
+    }
+    assert.equal(await flush(), 3);
+    assert.deepEqual(tried, ['C'], `${status}`);
+
+    failures.clear();
+    assert.equal(await flush(), 0);
+    assert.deepEqual(sent.map(([shot]) => shot), ['C', 'B', 'A']);
+  }
+});

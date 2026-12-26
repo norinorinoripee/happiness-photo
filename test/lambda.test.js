@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import { createHandler } from '../server/lambda.js';
-import { createMockSsm, createMockS3, createMockDynamo, awsError, TEST_KEY } from './helpers/aws-mocks.js';
+import { createMockSsm, createMockS3, createMockDynamo, awsError, seedSession, SESSION_KEY, TEST_KEY } from './helpers/aws-mocks.js';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
 const ENV = {
@@ -14,7 +14,7 @@ const ENV = {
 const API_HOST = 'abc123.execute-api.ap-northeast-1.amazonaws.com';
 
 // API Gateway HTTP API（ペイロード 2.0）の形のイベント
-function httpEvent(method, rawPath, { body, rawQueryString = '' } = {}) {
+function httpEvent(method, rawPath, { body, rawQueryString = '', headers = {} } = {}) {
   return {
     version: '2.0',
     routeKey: '$default',
@@ -24,6 +24,7 @@ function httpEvent(method, rawPath, { body, rawQueryString = '' } = {}) {
       host: API_HOST,
       'x-forwarded-proto': 'https',
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...headers,
     },
     requestContext: {
       accountId: '123456789012',
@@ -43,7 +44,7 @@ function httpEvent(method, rawPath, { body, rawQueryString = '' } = {}) {
 
 function setup({ key = TEST_KEY, env = {}, bedrock } = {}) {
   const ssm = createMockSsm({ parameters: { [ENV.EVENT_KEY_PARAM]: key } });
-  const ddb = createMockDynamo();
+  const ddb = seedSession(createMockDynamo());
   const s3 = createMockS3();
   const logs = [];
   const logger = { error: (...args) => logs.push(args.join(' ')), log: () => {}, info: () => {}, warn: () => {} };
@@ -119,37 +120,61 @@ test('NFR4.1: 知らないパス、鍵の違うパス、GET 以外の /api/healt
 test('FR1, FR1.1: HTTP API の形のイベントで、撮影ページ・写真を送る・一覧・QR が動く（QR は PUBLIC_BASE_URL）', async () => {
   const { handler, s3, ddb } = setup();
 
-  const page = await handler(httpEvent('GET', `/e/${TEST_KEY}/team/2`));
+  const page = await handler(httpEvent('GET', `/e/${SESSION_KEY}/team/2`));
   assert.equal(page.statusCode, 200);
   assert.match(page.headers['content-type'], /text\/html/);
   const html = page.isBase64Encoded ? Buffer.from(page.body, 'base64').toString('utf8') : page.body;
   assert.match(html, /data-testid="capture-button"/);
 
   const image = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
-  const posted = await handler(httpEvent('POST', `/api/e/${TEST_KEY}/photos`, { body: { team: 2, score: 91, image } }));
+  const posted = await handler(httpEvent('POST', `/api/e/${SESSION_KEY}/photos`, { body: { team: 2, score: 91, image } }));
   assert.equal(posted.statusCode, 201);
   const { photo } = JSON.parse(posted.body);
   assert.equal(photo.id, 1);
   assert.equal(s3.objects.size, 1);
   assert.equal([...ddb.items.values()].filter((it) => it.pk === 'photo').length, 1);
 
-  const list = await handler(httpEvent('GET', `/api/e/${TEST_KEY}/photos`, { rawQueryString: 'after=0' }));
+  const list = await handler(httpEvent('GET', `/api/e/${SESSION_KEY}/photos`, { rawQueryString: 'after=0' }));
   assert.equal(list.statusCode, 200);
   assert.deepEqual(JSON.parse(list.body).photos.map((p) => [p.id, p.team, p.score]), [[1, 2, 91]]);
 
-  const qr = await handler(httpEvent('GET', `/api/e/${TEST_KEY}/qr`));
+  const qr = await handler(httpEvent('GET', `/api/e/${SESSION_KEY}/qr`));
   const items = JSON.parse(qr.body).items;
-  assert.equal(items[1].url, `https://photo.example.test/e/${TEST_KEY}/team/2`);
+  assert.equal(items[1].url, `https://photo.example.test/e/${SESSION_KEY}/team/2`);
   assert.ok(!qr.body.includes(API_HOST));
+});
+
+test('セッション FR1, FR2, FR4: HTTP API の形のイベントで、作る・送る・閉じる・送れない、が動く。管理の鍵を URL に入れると 404', async () => {
+  const { handler, s3 } = setup();
+  const admin = async (method, path, body) => {
+    const res = await handler(httpEvent(method, `/api/kanri/${path}`, { body, headers: { 'x-admin-key': TEST_KEY } }));
+    return { status: res.statusCode, ...JSON.parse(res.body) };
+  };
+  const { status, session } = await admin('POST', 'sessions', { name: 'お正月' });
+  assert.equal(status, 201);
+  const [, key] = session.qrUrl.match(/^https:\/\/photo\.example\.test\/e\/(2-[0-9a-f]{32})\/qr$/);
+
+  const image = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+  const send = () => handler(httpEvent('POST', `/api/e/${key}/photos`, { body: { team: 2, score: 91, image } }));
+  assert.equal((await send()).statusCode, 201);
+  assert.equal((await admin('POST', 'sessions/2/close')).session.status, 'closed');
+  const refused = await send();
+  assert.equal(refused.statusCode, 409);
+  assert.equal(JSON.parse(refused.body).code, 'closed');
+  assert.equal(s3.objects.size, 1);
+  assert.deepEqual((await admin('GET', 'sessions')).sessions.map((s) => [s.id, s.status, s.photos]), [[1, 'open', 0], [2, 'closed', 1]]);
+
+  assert.equal((await handler(httpEvent('GET', '/api/kanri/sessions'))).statusCode, 404);
+  assert.equal((await handler(httpEvent('GET', `/e/${TEST_KEY}/board`))).statusCode, 404);
 });
 
 test('NFR2.1: 写真の取得は isBase64Encoded: true で返り、戻したバイトが元の JPEG と同じ', async () => {
   const { handler } = setup();
   const image = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
-  const posted = await handler(httpEvent('POST', `/api/e/${TEST_KEY}/photos`, { body: { team: 1, score: 50, image } }));
+  const posted = await handler(httpEvent('POST', `/api/e/${SESSION_KEY}/photos`, { body: { team: 1, score: 50, image } }));
   const { photo } = JSON.parse(posted.body);
 
-  const res = await handler(httpEvent('GET', `/api/e/${TEST_KEY}/photos/${photo.id}.jpg`));
+  const res = await handler(httpEvent('GET', `/api/e/${SESSION_KEY}/photos/${photo.id}.jpg`));
   assert.equal(res.statusCode, 200);
   assert.equal(res.isBase64Encoded, true);
   assert.equal(res.headers['content-type'], 'image/jpeg');
@@ -181,8 +206,8 @@ test('NFR6, NFR1: モデルの名前があるときだけ Bedrock を呼ぶ。�
   const image = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
   for (const { env, bedrock, comment, called, errors } of cases) {
     const { handler, logs } = setup({ env, bedrock });
-    await handler(httpEvent('POST', `/api/e/${TEST_KEY}/photos`, { body: { team: 1, score: 50, image } }));
-    const res = await handler(httpEvent('POST', `/api/e/${TEST_KEY}/photos/1/comment`));
+    await handler(httpEvent('POST', `/api/e/${SESSION_KEY}/photos`, { body: { team: 1, score: 50, image } }));
+    const res = await handler(httpEvent('POST', `/api/e/${SESSION_KEY}/photos/1/comment`));
     assert.equal(res.statusCode, 200);
     assert.equal(JSON.parse(res.body).photo.comment, comment);
     assert.deepEqual(bedrock?.calls ?? [], called);

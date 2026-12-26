@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { createAwsStore, MAX_ATTEMPTS } from '../server/aws-store.js';
-import { createMockS3, createMockDynamo, awsError } from './helpers/aws-mocks.js';
+import { SessionClosedError } from '../server/sessions.js';
+import { FIRST_SESSION, createMockS3, createMockDynamo, awsError, seedSession } from './helpers/aws-mocks.js';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
 const BUCKET = 'photos-bucket';
@@ -13,11 +14,14 @@ const conflict = () => awsError('TransactionCanceledException', 'Transaction can
   CancellationReasons: [{ Code: 'ConditionalCheckFailed' }, { Code: 'None' }],
 });
 
-function setup({ s3 = createMockS3(), ddb = createMockDynamo() } = {}) {
+// store はセッション1の写真の置き場、sessions は置き場全体。
+// seed: false なら、セッション1を先に入れない（まだ何もない表）
+function setup({ s3 = createMockS3(), ddb = createMockDynamo(), seed = true } = {}) {
   const sleeps = [];
   const logs = [];
   let n = 0;
-  const store = createAwsStore({
+  if (seed) seedSession(ddb);
+  const sessions = createAwsStore({
     s3,
     ddb,
     bucket: BUCKET,
@@ -26,7 +30,7 @@ function setup({ s3 = createMockS3(), ddb = createMockDynamo() } = {}) {
     sleep: async (ms) => { sleeps.push(ms); await new Promise((r) => setImmediate(r)); },
     logger: { error: (...args) => logs.push(args.join(' ')) },
   });
-  return { store, s3, ddb, sleeps, logs };
+  return { store: sessions.photosOf(1), sessions, s3, ddb, sleeps, logs };
 }
 
 const photoItems = (ddb) => [...ddb.items.values()].filter((it) => it.pk === 'photo');
@@ -186,7 +190,7 @@ test('FR1.2, FR1.3: 2つの置き場が同時に頼んでも、ひとことを�
 });
 
 test('ひとこと: 記録がなければ頼めず、足すとエラーになる（記録を作らない）。条件以外の失敗は投げる', async () => {
-  const { store, ddb } = setup();
+  const { store, ddb } = setup({ seed: false });
   assert.equal(await store.claimComment(9), false);
   await assert.rejects(store.setComment(9, { comment: 'x' }), { name: 'ConditionalCheckFailedException' });
   assert.equal(ddb.items.size, 0);
@@ -203,4 +207,163 @@ test('NFR2.5: 一覧の問い合わせがページに分かれても、続きを
   assert.deepEqual((await store.list({ after: 1 })).map((r) => r.id), [2, 3, 4, 5]);
   const queries = ddb.calls.filter((c) => c.input.KeyConditionExpression);
   assert.ok(queries.some((q) => q.input.ExclusiveStartKey), '続きのページを読んでいる');
+});
+
+// ---- セッション ----
+
+const sessionItems = (ddb) => [...ddb.items.values()].filter((it) => it.pk === 'session');
+const isTransact = (command) => command instanceof TransactWriteCommand;
+const canceled = (...codes) => () => awsError('TransactionCanceledException', 'Transaction cancelled', {
+  CancellationReasons: codes.map((Code) => ({ Code })),
+});
+
+test('FR6: 前からある写真は「これまでのテスト」で見える。記録と画像は書きかえず、同時に開いてもセッションは1回だけ作る', async () => {
+  const s3 = createMockS3();
+  const ddb = createMockDynamo();
+  // 前の版が残した2枚
+  const old = [1, 2].map((sk) => ({ pk: 'photo', sk, team: sk, score: 50 + sk, file: `photos/old-${sk}.jpg`, createdAt: '2026-12-20T00:00:00.000Z' }));
+  for (const item of old) {
+    ddb.items.set(`photo#${item.sk}`, item);
+    s3.objects.set(`${BUCKET}/${item.file}`, JPEG);
+  }
+  ddb.items.set('counter#0', { pk: 'counter', sk: 0, n: 2 });
+  const a = setup({ s3, ddb, seed: false }).sessions;
+  const b = setup({ s3, ddb, seed: false }).sessions;
+
+  const [fromA, fromB] = await Promise.all([a.listSessions(), b.listSessions()]);
+  assert.deepEqual(fromA, fromB);
+  assert.equal(fromA.length, 1);
+  const { secret, ...first } = fromA[0];
+  assert.match(secret, /^[0-9a-f]{32}$/);
+  assert.deepEqual(first, { id: 1, name: 'これまでのテスト', status: 'open', photos: 2 }); // createdAt はない
+  assert.deepEqual(await a.listSessions(), fromA);
+
+  assert.deepEqual((await a.photosOf(1).list()).map((r) => [r.id, r.file]), [[1, 'photos/old-1.jpg'], [2, 'photos/old-2.jpg']]);
+  assert.deepEqual([1, 2].map((sk) => ddb.items.get(`photo#${sk}`)), old);
+  assert.equal(s3.calls.length, 0);
+  // 続きの写真は、前からある番号のあとに付く
+  assert.equal((await a.photosOf(1).add({ team: 1, score: 10, image: JPEG })).id, 3);
+});
+
+test('FR2, FR3: セッションを作ると番号と鍵が別になり、写真は番号が同じでも混ざらない', async () => {
+  const { sessions, s3, ddb } = setup({ seed: false });
+  const ane = await sessions.createSession({ name: '姉テスト' });
+  const shogatsu = await sessions.createSession({ name: 'お正月' });
+  assert.deepEqual([ane.id, shogatsu.id], [2, 3]);
+  assert.notEqual(ane.secret, shogatsu.secret);
+  assert.equal(ane.status, 'open');
+  assert.ok(!Number.isNaN(Date.parse(ane.createdAt)));
+  assert.deepEqual(await sessions.getSession(2), ane);
+
+  const inAne = await sessions.photosOf(2).add({ team: 1, score: 10, image: JPEG });
+  await sessions.photosOf(2).add({ team: 1, score: 20, image: JPEG });
+  const inShogatsu = await sessions.photosOf(3).add({ team: 2, score: 99, image: JPEG });
+  assert.deepEqual([inAne.id, inShogatsu.id], [1, 1]);
+
+  assert.deepEqual((await sessions.photosOf(2).list()).map((r) => r.score), [10, 20]);
+  assert.deepEqual(await sessions.photosOf(3).list(), [inShogatsu]);
+  assert.deepEqual(await sessions.photosOf(3).get(1), inShogatsu);
+  assert.equal(await sessions.photosOf(3).get(2), null);
+  assert.deepEqual(await sessions.photosOf(1).list(), []);
+  assert.deepEqual((await sessions.listSessions()).map((s) => [s.id, s.name, s.photos]),
+    [[1, 'これまでのテスト', 0], [2, '姉テスト', 2], [3, 'お正月', 1]]);
+  assert.equal(ddb.items.get('counter#2#0').n, 2);
+  assert.equal(ddb.items.get('photo#3#1').score, 99);
+  assert.equal(s3.objects.size, 3);
+});
+
+test('FR2: 同時に作っても番号は重ならない。取り合いに負け続けたらエラーにする', async () => {
+  const ddb = createMockDynamo();
+  const a = setup({ ddb, seed: false });
+  const b = setup({ ddb, seed: false });
+  const made = await Promise.all([a, b, a].map(({ sessions }, i) => sessions.createSession({ name: `${i}` })));
+  assert.deepEqual(made.map((s) => s.id).sort(), [2, 3, 4]);
+  assert.equal(sessionItems(ddb).length, 4);
+
+  ddb.failNext(MAX_ATTEMPTS, () => awsError('ConditionalCheckFailedException', 'x'), PutCommand);
+  await assert.rejects(a.sessions.createSession({ name: 'だめ' }), /番号を決められませんでした/);
+  assert.equal(sessionItems(ddb).length, 4);
+});
+
+test('FR4, FR4.2: 閉じると写真を足せず、また開くと足せる。同じ操作をくり返しても、閉じた時刻は変わらない', async () => {
+  const { sessions, s3, ddb, store } = setup();
+  await store.add({ team: 1, score: 10, image: JPEG });
+  const closed = await sessions.setSessionStatus(1, 'closed');
+  assert.equal(closed.status, 'closed');
+  assert.ok(!Number.isNaN(Date.parse(closed.closedAt)));
+  ddb.items.get('session#1').closedAt = '2026-12-27T05:00:00.000Z';
+  assert.equal((await sessions.setSessionStatus(1, 'closed')).closedAt, '2026-12-27T05:00:00.000Z');
+
+  await assert.rejects(store.add({ team: 1, score: 20, image: JPEG }), SessionClosedError);
+  assert.equal(s3.objects.size, 1);
+  assert.equal((await store.list()).length, 1);
+
+  assert.deepEqual(await sessions.setSessionStatus(1, 'open'), FIRST_SESSION); // closedAt は消える
+  assert.deepEqual(await sessions.setSessionStatus(1, 'open'), FIRST_SESSION);
+  assert.equal((await store.add({ team: 1, score: 20, image: JPEG })).id, 2);
+});
+
+test('NFR2: 画像を置いたあと、記録を書く前に閉じられたら、記録を残さず画像も消す。やり直しはしない', async () => {
+  const { sessions, s3, ddb, sleeps, store } = setup();
+  const send = s3.send.bind(s3);
+  s3.send = async (command) => {
+    const out = await send(command);
+    if (command instanceof PutObjectCommand) await sessions.setSessionStatus(1, 'closed');
+    return out;
+  };
+  await assert.rejects(store.add({ team: 1, score: 50, image: JPEG }), SessionClosedError);
+  assert.equal(s3.objects.size, 0);
+  assert.equal(photoItems(ddb).length, 0);
+  assert.equal(ddb.items.has('counter#0'), false);
+  assert.equal(ddb.calls.filter(isTransact).length, 1);
+  assert.equal(sleeps.length, 0);
+});
+
+test('NFR2: 失敗の理由を位置で見分ける。セッションの条件ならすぐ断り、ぶつかっただけ・番号の取り合いならやり直す', async () => {
+  const { s3, ddb, sleeps, store } = setup();
+  const add = () => store.add({ team: 1, score: 50, image: JPEG });
+  ddb.failNext(1, canceled('ConditionalCheckFailed', 'None', 'ConditionalCheckFailed'), TransactWriteCommand);
+  await assert.rejects(add(), SessionClosedError);
+  assert.equal(sleeps.length, 0);
+  assert.equal(s3.objects.size, 0);
+
+  ddb.failNext(1, canceled('None', 'None', 'TransactionConflict'), TransactWriteCommand);
+  ddb.failNext(1, canceled('ConditionalCheckFailed', 'None', 'None'), TransactWriteCommand);
+  assert.equal((await add()).id, 1);
+  assert.equal(sleeps.length, 2);
+});
+
+test('NFR2: 閉じるのが送信中の写真とぶつかったら、少し待ってやり直す。続くときと、ほかの失敗は投げる', async () => {
+  const { sessions, ddb, sleeps } = setup();
+  const busy = () => awsError('TransactionConflictException', 'conflict');
+  ddb.failNext(2, busy, UpdateCommand);
+  assert.equal((await sessions.setSessionStatus(1, 'closed')).status, 'closed');
+  assert.equal(sleeps.length, 2);
+
+  ddb.failNext(MAX_ATTEMPTS, busy, UpdateCommand);
+  await assert.rejects(sessions.setSessionStatus(1, 'open'), { name: 'TransactionConflictException' });
+  ddb.failNext(1, () => awsError('ThrottlingException', 'slow down'), UpdateCommand);
+  await assert.rejects(sessions.renewSessionSecret(1), { name: 'ThrottlingException' });
+  assert.equal((await sessions.getSession(1)).status, 'closed');
+});
+
+test('FR5: URL を作り直すと乱数だけが変わり、写真は残る。ない番号の操作は null で、項目を作らない', async () => {
+  const { sessions, ddb, store } = setup();
+  await store.add({ team: 1, score: 10, image: JPEG });
+  const renewed = await sessions.renewSessionSecret(1);
+  assert.match(renewed.secret, /^[0-9a-f]{32}$/);
+  assert.notEqual(renewed.secret, FIRST_SESSION.secret);
+  assert.deepEqual({ ...renewed, secret: FIRST_SESSION.secret }, FIRST_SESSION);
+  assert.deepEqual(await sessions.getSession(1), renewed);
+  assert.equal((await store.list()).length, 1);
+
+  for (const id of [9, 0, -1, 1.5, 1e20]) {
+    assert.equal(await sessions.getSession(id), null, String(id));
+    assert.equal(await sessions.setSessionStatus(id, 'closed'), null, String(id));
+    assert.equal(await sessions.setSessionStatus(id, 'open'), null, String(id));
+    assert.equal(await sessions.renewSessionSecret(id), null, String(id));
+  }
+  assert.deepEqual(sessionItems(ddb).map((it) => it.sk), [1]);
+  await assert.rejects(sessions.photosOf(9).add({ team: 1, score: 1, image: JPEG }), SessionClosedError);
+  assert.throws(() => sessions.photosOf('x'), /番号が正しくありません/);
 });

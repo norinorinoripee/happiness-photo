@@ -18,7 +18,7 @@ data/              手元で動かしたときの写真と記録（Git には入
 
 | 分類 | ファイル |
 |---|---|
-| 画面 | `public/team.html`、`board.html`、`qr.html` |
+| 画面 | `public/team.html`、`board.html`、`qr.html`、`howto.html` |
 | 見た目 | `public/css/app.css`（全体）、`public/css/glow.css`（光る演出）、`mock/mock.css` |
 | 画面の動き | `public/js/team.js`、`board.js`、`qr.js` |
 | 画面の部品（テストからも使う） | `public/js/glow.js`、`scoring.js`、`effects.js`、`board-feed.js`、`topics.js`、`history.js`、`comments.js`、`outbox.js` |
@@ -62,10 +62,11 @@ data/              手元で動かしたときの写真と記録（Git には入
 
 ## QR ページとページの足し方
 
-`public/qr.html` は `<body class="qr-page">` に、見出し「チームの QR コード」、1行の案内（`.lead`）、知らせ（`#qr-message`）、QR の一覧（`#qr-list`）、中央端末の URL（`.board-link` の中の `#board-url`）を置いただけのページです。読むのは `app.css` と `qr.js` だけです。
+`public/qr.html` は `<body class="qr-page">` に、見出し「チームの QR コード」、1行の案内（`.lead`）、説明ページへのリンク「あそびかたを みる」（別のタブで開く）、知らせ（`#qr-message`）、QR の一覧（`#qr-list`）、中央端末の URL（`.board-link` の中の `#board-url`）を置いただけのページです。読むのは `app.css` と `qr.js` だけです。
 
 - QR の一覧と中央端末の URL は `qr.js` が `GET /api/e/:key/qr` の返事で埋めます。HTML に直接書いたリンクは、`qr.js` や API が失敗しても残ります。
 - QR の一覧は、幅 240px 以上の札を並べる格子です。`.qr-page` だけの指定と、印刷用の指定はありません。
+- `public/howto.html`（`/asobikata`）は、見た目も絵も1つの HTML に入れたページです。JS と外の部品は使いません。
 - どのページも、検索に出さない指定（`noindex, nofollow`）と、開いた先に URL の鍵を渡さない指定（`no-referrer`）を持ちます。
 
 HTML を1つ足すときに、HTML が運ばれる範囲は次のとおりです。
@@ -74,10 +75,10 @@ HTML を1つ足すときに、HTML が運ばれる範囲は次のとおりです
 |---|---|
 | `server/app.js` | ファイルごとに経路を書く。書かなければ 404 |
 | `scripts/build-lambda.js` | `public/` のすぐ下の `*.html` を全部写す。直さなくてよい。下のフォルダの HTML と、画像などは写さない |
-| `scripts/build-mock.js` | `team.html`、`board.html`、`qr.html` の3つを名前で決め打ち。足さなければモックに入らない |
+| `scripts/build-mock.js` | `team.html`、`board.html`、`qr.html` は `buildHtml` で、`howto.html` はそのまま写す。名前で決め打ちなので、足さなければモックに入らない |
 | 部品の S3（`deploy-aws.yml`） | `public/js`、`public/css` と face-api だけ。HTML は置かない |
 
-**`build-mock.js` の `buildHtml` は、JS のない HTML では止まります。** `href="/static/css/`、`src="/static/js/`、`</head>`、`<script type="module"` の4つが、どの HTML にもあることを求めるためです。また、`href="/…"` のようなページへのリンクは書きかえないので、`qr.html` に鍵なしのページへのリンクを足すと、GitHub Pages のモックでは切れます。どちらも `build-mock.js` を直す必要があります。
+**`build-mock.js` の `buildHtml` は、JS のない HTML では止まります。** `href="/static/css/`、`src="/static/js/`、`</head>`、`<script type="module"` の4つが、どの HTML にもあることを求めるためです。JS のない `howto.html` は、そのため `buildHtml` を通していません。また、`href="/…"` のようなページへのリンクは、`qr.html` の `/asobikata` だけを `./howto.html` に書きかえます。ほかのリンクを足すと GitHub Pages のモックでは切れるので、`build-mock.js` も直します。
 
 ## 履歴の読み方
 
@@ -88,6 +89,16 @@ HTML を1つ足すときに、HTML が運ばれる範囲は次のとおりです
 - `render` は、まだ出していない番号を足し、ひとことがまだ出ていない1枚にはひとことも足します。あとからできたひとことは `update` で足します。**ひとことのほかの文字は、一度出したら書きかえません。**
 - 1枚に出すのは、写真、点数、あればお題とひとことです。押すと、同じ要素のまま画面いっぱいに広がります。
 - 撮ったばかりの写真は、手元の画像を使い、サーバーに読みに行きません。
+- 並べた写真を外す、または空に戻す処理はありません（`createHistoryList` も `createHistory` も足すだけ）。
+
+## 中央端末の受け取り方
+
+`public/js/board.js` の動きです。
+
+- 3秒ごとに `GET /photos?after=` を呼びます。最初は `after=0` で、あとは `lastId`（ひとことを待つ写真があれば、その1つ前）です。
+- はじめて見る番号だけを `board-feed.js` に渡します。最初の1回は一覧に並べるだけで、2回目からは1枚ずつ大きく出します。
+- 画面の状態は `lastId`、`count`、`isLoaded`、`known`、`captions`、`waiter` と、`board-feed.js` の中の `queue`、`isFirst` です。**どれも増えるだけで、途中で空に戻す処理はありません。** 一覧を空にしても、`queue` に残った写真と大きく出している最中の写真は、あとから一覧に足されます。
+- 設定（`config`）を読むのは、うまく読めるまでの最初だけです。途中で変わるものは、`photos` の返事に入れないと届きません。
 
 ## 置き場の約束
 
@@ -99,6 +110,10 @@ HTML を1つ足すときに、HTML が運ばれる範囲は次のとおりです
 | 写真の記録 | `pk="photo"`、`sk`（番号）、`team`、`score`、`file`（`photos/<UUID>.jpg`）、`createdAt`、`topic`（あるときだけ）、`commentRequestedAt`（頼んだ印）、`comment`、`topicClear`（真のときだけ） |
 
 - `add` の終わりに番号が決まります。`add` の前には番号がありません。
+- 表の `pk` は文字列、`sk` は**数値**です。新しい種類の項目も、この形に合わせれば表を作り直さずに置けます。索引（GSI）はありません。
+- **数え上げの項目は、写真を足すたびに `Put` で `{ pk, sk, n }` だけに置きかわります。** ほかの値を同じ項目に置くと、次の写真で消えます。
+- 記録を書くのは `claimNumber` の中の決め打ちの一覧です。`add` に項目を足しても、ここに足さなければ保存されません（`store.js` も `add` の中の一覧）。
+- 2つの置き場の `list` は `after` のほかを見ません。`team` や回での絞りこみはありません。
 - `toRecord` は決まった項目だけを取り出します。表に項目を足しても、ここに足さなければ画面に届きません。
 - `claimComment` は、印がないときだけ付けられます。AI が失敗しても印は残るので、頼み直しはできません。
 - 手元の記録は `data/photos.json` の配列で、画像は `data/photos/<番号>.jpg` です。外に返すときは印だけを外し、ほかの項目はそのまま返します。書き込みは `serial` で1件ずつ行います。
@@ -202,7 +217,10 @@ flowchart LR
 
 `scripts/build-mock.js` は `public/` の HTML、CSS、JS を写し、次の3つで本物の API から切り離します。
 
-- `JS_PATCHES`：`team.js`、`board.js`、`qr.js` の決まった行を置きかえます（画像の場所は `team.js` と `board.js` の両方）。元の文字が見つからないと止まります。
+- `JS_PATCHES`：`team.js`、`board.js`、`qr.js` の決まった行を置きかえます（画像の場所は `team.js` と `board.js` の両方）。元の文字が見つからないと止まります。頼っている行は次のとおりです。
+  - `team.js`：`const FACE_API_URL = …`、`const MODEL_URL = …`、`const match = …`、``const apiBase = `/api/e/${key}`;``、``return `${apiBase}/photos/${photo.id}.jpg`;``
+  - `board.js`：`const match = …`、`const apiBase = …`、`photoUrl` の同じ `return`
+  - `qr.js`：`const match = …`、``fetch(`/api/e/${key}/qr` ``。`apiBase` はないので、`qr.js` にほかの API の呼び出しを足すなら置きかえも足す
 - HTML に `mock-config.js` と `mock-api.js` を足し、本物の JS より先に読みます。
 - `config/` の3つのファイルと QR を `mock-config.js` に埋め込みます。
 
@@ -215,7 +233,7 @@ API の答え方の違いは [api-documentation.md](api-documentation.md) の「
 | `public/js/` にファイルを足す | `build-mock.js` の写すファイルの一覧（名前の決め打ち）。本番は `public/js` 全体を写すので不要 |
 | 発表の途中の一文 | `effects.js` の `reveal`、`test/effects.test.js`（文の完全な一致を確かめている）。両方の画面に出る |
 | ページ（HTML）を足す | `server/app.js` の経路、`build-mock.js`（上の「QR ページとページの足し方」）、`test/app.test.js`、`README.md` のページの表 |
-| 光り方や撮り方を文で説明する | 段階の名前と境目は `config/glow.json`、ボタンと知らせの文は `team.html` と `team.js`。書き写すと、片方だけ変わったときにずれる |
+| 光り方や撮り方を文で説明する | 説明ページ `howto.html` は、段階の名前と境目（`config/glow.json`）とボタンの名前（`team.html`）を書き写している。ずれると `test/howto.test.js` が失敗する。遊び方の流れの文は確かめていない |
 | 撮影ページの知らせの文 | `team.js`。ボタンの文は `team.html`。ボタンの名前は知らせの文の中にも出てくる。`README.md` の30分テストの手順にも同じ文がある |
 | `team.js`、`board.js` の URL や画像の場所の行 | `build-mock.js` の `JS_PATCHES`。画像の場所を新しいファイルに書くなら、置きかえも足す |
 | `config` の返す中身 | `server/app.js`、`team.js` と `board.js` の `loadConfig`、`build-mock.js` の埋め込み、`mock-api.js` の `config`、`test/app.test.js` |
@@ -223,10 +241,11 @@ API の答え方の違いは [api-documentation.md](api-documentation.md) の「
 | 記録を書きかえる処理 | 2つの置き場、`test/helpers/aws-mocks.js`（`UpdateCommand` は `attribute_exists` などの条件と `SET` だけ）、変わったことを画面に伝える方法（今はひとことだけ） |
 | Lambda から新しい AWS のサービスを呼ぶ | `package.json` と `package-lock.json`、`server/lambda.js` の `createHandler`（クライアントを引数で受ける）、`infra/lib/app-stack.js` の権限と環境変数、`test/helpers/aws-mocks.js`、`test/lambda.test.js`、`infra/test/stacks.test.js` |
 | Lambda の環境変数、メモリ、時間の上限 | `infra/lib/app-stack.js` と `infra/test/stacks.test.js`。環境変数は名前の一覧が完全に一致すること、時間は Lambda も API Gateway も 15秒であることを確かめている |
-| 一覧の絞りこみ | `server/app.js`、2つの置き場、`mock-api.js`、`test/helpers/aws-mocks.js`（決まった問い合わせの形だけを受け付け、`FilterExpression` は効かない） |
+| 一覧の絞りこみ | `server/app.js`、2つの置き場、`mock-api.js`、`test/helpers/aws-mocks.js`（問い合わせは `pk = :pk AND sk > :after` の形だけを受け付け、`FilterExpression`、`Limit`、`ScanIndexForward` は効かない） |
+| 置き場につなぎ口を足す | `store.js` と `aws-store.js` の両方、`server/app.js`、`mock-api.js`、`test/helpers/aws-mocks.js`（トランザクションは `Put` だけで、条件は `attribute_not_exists(pk)` と `#n = :n` の形だけ） |
 | `public/css/` にファイルを足す | HTML の読み込み。モックと本番はフォルダごと写す |
 | 画像や音など、新しいフォルダを足す | `server/app.js` の配る場所、`deploy-aws.yml` の `aws s3 sync`、`build-mock.js` |
-| 段階の数や境目 | `test/glow.test.js`、`test/effects.test.js`、`test/app.test.js`（4つであること）、`README.md` |
+| 段階の数や境目 | `test/glow.test.js`、`test/effects.test.js`、`test/app.test.js`（4つであること）、`howto.html`、`README.md` |
 
 ## コードの書き方
 

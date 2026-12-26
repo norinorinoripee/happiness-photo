@@ -3,6 +3,7 @@
 //       → 両方終わったら、履歴の先頭に足して次のお題に変える
 //       → 送り終えたらサーバーに AI のひとことを頼み、できたら発表のあとに出す（撮影は待たせない）
 // お題、履歴、ひとことは、どこで失敗しても撮影・点数・送信を止めない（safely で囲む）。
+// セッションが閉じたら、撮るボタンを隠して知らせ、また開くのを待つ。送れていない写真は残す（FR4.1、FR4.2）。
 import { happinessScore } from './scoring.js';
 import { pickTier } from './glow.js';
 import { createEffects, prefersReducedMotion } from './effects.js';
@@ -16,14 +17,19 @@ const JPEG_QUALITY = 0.85;
 const COMMENT_TIMEOUT_MS = 14000; // ひとことを待つ長さの上限（サーバーは11秒で AI を打ち切る）
 const FACE_API_URL = '/vendor/face-api/dist/face-api.esm.js';
 const MODEL_URL = '/vendor/face-api/model';
+const REOPEN_POLL_MS = 10000; // 閉じている間に、また開いたかを聞く間隔
+const CLOSED_TEXT = 'この セッションは おわったよ。しゃしんは みられるよ';
+const CLOSED_UNSENT_TEXT = 'この セッションは おわったよ。さっきの しゃしんは まだ おくれて いないよ';
+const GONE_TEXT = 'この QR は もう つかえないよ。あたらしい QR を よんでね';
 
-// URL からイベントの鍵とチームを決める（チームを選ぶ操作はない）
+// URL からセッションの鍵とチームを決める（チームを選ぶ操作はない）
 const match = location.pathname.match(/^\/e\/([^/]+)\/team\/(\d+)\/?$/);
 const key = match ? match[1] : '';
 const team = match ? Number(match[2]) : NaN;
 const apiBase = `/api/e/${key}`;
 
 const el = {
+  sessionName: document.getElementById('session-name'), // 古い team.html にはない
   teamName: document.getElementById('team-name'),
   result: document.getElementById('result'),
   frame: document.getElementById('result-frame'),
@@ -57,6 +63,8 @@ let shotTopic = ''; // 撮影ボタンを押したときに出ていたお題
 let revealing = Promise.resolve(); // いちばん新しい点数の発表が終わると解決する
 let shownShot = null; // 結果の場所に出ている写真（outbox に入れたもの）。次の写真を選んだら null
 let history = null;
+let phase = 'open'; // 'open' か 'closed'（セッションが閉じている）か 'gone'（URL が使えない）
+let isWatching = false; // また開くのを待って、サーバーに聞いているか
 const effects = createEffects();
 
 function say(text, kind = 'info') {
@@ -79,12 +87,81 @@ function safely(what, fn) {
   }
 }
 
+// ---- セッションの状態（FR4.1、FR4.2、FR5、FR7） ----
+
+// 状態に合わせて、撮るボタン・お題・送り直しのボタンを出す・隠す
+function setPhase(value) {
+  phase = value;
+  el.capture.hidden = phase !== 'open';
+  if (el.topicCard) showTopic();
+  el.retrySend.hidden = outbox.size === 0 || phase === 'gone';
+}
+
+function showClosed() {
+  setPhase('closed');
+  // 10秒ごとに呼ばれるので、もう出ている知らせは書き直さない（読み上げをくり返さない）
+  const text = outbox.size > 0 ? CLOSED_UNSENT_TEXT : CLOSED_TEXT;
+  if (el.message.textContent !== text) say(text);
+  watchReopen();
+}
+
+function showGone() {
+  setPhase('gone');
+  say(GONE_TEXT, 'error');
+}
+
+function reopen() {
+  setPhase('open');
+  if (outbox.size > 0) say('また はじまったよ！ 「もういちど おくる」を おしてね。', 'success');
+  else say('また はじまったよ！ 「しゃしんを とる」を おしてね。', 'success');
+  loadModels().catch(showModelError);
+}
+
+async function checkReopened() {
+  try {
+    const res = await fetch(`${apiBase}/config`, { cache: 'no-store', signal: AbortSignal.timeout(REOPEN_POLL_MS) });
+    if (!res.ok) throw failedResponse(res, `config ${res.status}`);
+    const { session } = await res.json();
+    if (busy || phase !== 'closed') return; // 撮影や送信の途中なら、次の回に見る
+    if (session?.status === 'closed') showClosed();
+    else reopen();
+  } catch (err) {
+    console.error('また開いたかを聞けませんでした:', err);
+    if (err.status === 404 && !busy) showGone();
+  }
+}
+
+// 閉じている間だけ、くり返し聞く。写真は端末のメモリだけにあるので、読み込み直さなくても戻れるようにする
+async function watchReopen() {
+  if (isWatching) return;
+  isWatching = true;
+  while (phase === 'closed') {
+    await new Promise((resolve) => setTimeout(resolve, REOPEN_POLL_MS));
+    if (phase === 'closed') await checkReopened();
+  }
+  isWatching = false;
+}
+
+// サーバーに断られたときのエラー。status と code で理由を見分ける
+function failedResponse(res, message, code) {
+  return Object.assign(new Error(message), { status: res.status, code });
+}
+
+// 古いサーバーの返事には session がないので、開いているとみなし、名前は出さない
+function applySession(session) {
+  if (el.sessionName) {
+    el.sessionName.textContent = session?.name ?? '';
+    el.sessionName.hidden = !session?.name;
+  }
+  if (session?.status === 'closed') showClosed();
+}
+
 // ---- お題（FR1〜FR1.3） ----
 
 function showTopic() {
   const text = topicPicker ? topicPicker.current : '';
   el.topic.textContent = text;
-  el.topicCard.hidden = text === '';
+  el.topicCard.hidden = text === '' || phase !== 'open';
 }
 
 // 配っている途中は、新しい JS が古い team.html で動くことがある。札や履歴の場所がなければ、出さずに続ける
@@ -190,7 +267,7 @@ async function askComment(shot, photo, shotFinished) {
 
 async function loadConfig() {
   const res = await fetch(`${apiBase}/config`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`config ${res.status}`);
+  if (!res.ok) throw failedResponse(res, `config ${res.status}`);
   const data = await res.json();
   if (!Array.isArray(data.tiers) || !Array.isArray(data.teams)) throw new Error('config の形が正しくない');
   config = data;
@@ -198,6 +275,7 @@ async function loadConfig() {
   el.teamName.textContent = me ? `${me.name} の しあわせフォト` : 'しあわせフォト';
   document.title = me ? `${me.name} しあわせフォト` : 'しあわせフォト';
   safely('お題の表示', () => setUpTopics(config.topics));
+  applySession(config.session);
 }
 
 // モデルの読み込み。失敗したら次の撮影でもう一度ためす。
@@ -321,13 +399,15 @@ async function send(payload) {
   });
   if (!res.ok) {
     let reason = `HTTP ${res.status}`;
+    let code;
     try {
       const body = await res.json();
       if (body && body.error) reason = body.error;
+      code = body?.code;
     } catch {
       // 本文が JSON でなくても、状態コードで知らせる
     }
-    throw new Error(reason);
+    throw failedResponse(res, reason, code);
   }
   return res.json();
 }
@@ -337,12 +417,21 @@ async function trySend() {
   setBusy(true);
   say('おばあちゃんの がめんに おくっているよ…');
   try {
+    let lastError = null;
     const left = await outbox.flush({
-      onSent: (shot, result) => askComment(shot, result?.photo, finishShot(shot, result?.photo)),
-      onError: (err) => console.error('送信に失敗:', err),
+      onSent: (shot, result) => {
+        setPhase('open'); // 送れたので、また開いている
+        askComment(shot, result?.photo, finishShot(shot, result?.photo));
+      },
+      onError: (err) => {
+        console.error('送信に失敗:', err);
+        lastError = err;
+      },
     });
     el.retrySend.hidden = left === 0;
-    if (left === 0) say('おくったよ！ つぎも とってね。', 'success');
+    if (lastError?.code === 'closed') showClosed();
+    else if (lastError?.status === 404) showGone();
+    else if (left === 0) say('おくったよ！ つぎも とってね。', 'success');
     else say(`${left > 1 ? `${left}まい ` : ''}おくれなかったよ。「もういちど おくる」を おしてね。`, 'error');
   } finally {
     setBusy(false);
@@ -386,7 +475,8 @@ async function handleFile(file, topic) {
   } catch (err) {
     console.error('撮影の処理に失敗:', err);
     hideResult(); // 前の写真の点数を、今の写真の点数と思わせない
-    say('うまく いかなかったよ。もういちど とってね。', 'error');
+    if (err.status === 404) showGone();
+    else say('うまく いかなかったよ。もういちど とってね。', 'error');
     return;
   } finally {
     setBusy(false);
@@ -424,12 +514,18 @@ async function start() {
     await loadConfig();
   } catch (err) {
     console.error('設定の読み込みに失敗:', err);
-    say('つながらなかったよ。しゃしんを とると もういちど ためすよ。', 'error');
+    if (err.status === 404) showGone();
+    else say('つながらなかったよ。しゃしんを とると もういちど ためすよ。', 'error');
     el.capture.disabled = false;
     safely('履歴の読み込み', loadHistory); // 読めないことを出し、次に送れたときに取り直す
     return;
   }
   el.capture.disabled = false;
+  if (phase === 'closed') {
+    // 閉じている間は撮れないので、AI は、また開いたときに用意する。写真は見られる
+    safely('履歴の読み込み', loadHistory);
+    return;
+  }
   say('AI を じゅんび しているよ… すこし まってね。');
   try {
     await loadModels();

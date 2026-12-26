@@ -11,14 +11,14 @@
 
 ```mermaid
 flowchart LR
-  phone["撮影のスマホ / 中央端末 / QR ページ"] -->|HTTPS| cf["CloudFront（photo.ntalab.foo）"]
+  phone["撮影のスマホ / 中央端末 / QR ページ / 管理の画面"] -->|HTTPS| cf["CloudFront（photo.ntalab.foo）"]
   dns["Route 53（ntalab.foo）"] --> cf
   cf -->|"/static/* /vendor/*"| assets["S3：画面の部品と face-api のモデル（非公開）"]
-  cf -->|"それ以外（/e/* /api/*）キャッシュしない"| api["API Gateway HTTP API（1秒 20 件まで）"]
+  cf -->|"それ以外（/kanri /e/* /api/*）キャッシュしない"| api["API Gateway HTTP API（1秒 20 件まで）"]
   api --> fn["Lambda：アプリ（Express）"]
   fn --> photos["S3：写真（非公開、バージョニング）"]
   fn --> table["DynamoDB：記録と番号"]
-  fn --> ssm["SSM：イベントの鍵"]
+  fn --> ssm["SSM：管理の鍵"]
   gha["GitHub Actions（OIDC）"] -->|配る| fn
   gha -->|部品を書く| assets
 ```
@@ -68,7 +68,7 @@ flowchart LR
 1. Route 53 に `ntalab.foo` のホストゾーンがあり、`photo.ntalab.foo` のレコードがまだないことを確かめます。
 2. GitHub の OIDC と、配る用のロール `happiness-photo-github-deploy` を作ります（`main` への push からだけ借りられます）。
 3. `cdk bootstrap` を東京と `us-east-1` で実行します。CloudFormation の実行の権限は、管理者ではなく、このアプリが使うサービスに限った `happiness-photo-cfn-exec` にします。このアプリ専用の識別子 `hpphoto` とスタック `HappinessPhotoCDKToolkit` で作ります（下の「CDK の準備は専用の識別子で」）。使う CDK の版は `infra/package.json` と同じ `2.1151.0` に固定しています。
-4. イベントの鍵がまだなければ、乱数で作って SSM の `/happiness-photo/event-key` に暗号化して保存します（画面には出しません）。
+4. 管理の鍵がまだなければ、乱数で作って SSM の `/happiness-photo/event-key` に暗号化して保存します（画面には出しません）。
 5. 予算アラートの宛先を SSM の `/happiness-photo/budget-email` に保存します。
 6. GitHub に入れる値を表示します。
 
@@ -153,6 +153,19 @@ aws cloudfront create-invalidation --distribution-id <配信の ID> --paths '/ve
 | 急ぐとき | GitHub の Actions の画面で「AWS に配る」を選び、「Run workflow」で、ブランチは `main` のまま、`ref` に前のコミットのハッシュを入れて実行します |
 | 12月28日〜1月2日 | `main` にマージしません。どうしても直すときは、上のどちらかのあとで、本番の URL で短いテストをします |
 
+### セッションの管理がない版に戻すとき
+
+戻すのは、撮影そのものができないときだけにします。前の版の間は、次のようになります。
+
+- セッションの URL と QR は、すべて 404 になります。使えるのは `https://photo.ntalab.foo/e/<管理の鍵>/qr` の形の URL だけです（鍵は下の「管理の画面と QR ページの開き方」の 1 で表示します）。
+- その URL で撮った写真は、「これまでのテスト」に入ります。「これまでのテスト」を閉じていても入ります。
+- ほかのセッションの写真は見えなくなりますが、消えません。新しい版にすると、また見えます。
+
+することは次のとおりです。
+
+1. 前の版に戻したら、上の形の URL で QR ページを開き、QR を配り直します。
+2. また新しい版にしたら、管理の鍵を入れ替えます（下の「鍵の入れ替え」）。セッションの QR は、前に配ったものがまた使えます。
+
 ## 写真のひとこと（Bedrock）
 
 ### モデルを決める・替える
@@ -196,22 +209,40 @@ aws logs filter-log-events --region ap-northeast-1 --log-group-name "$G" --filte
 |---|---|---|
 | `Errors`、`Throttles` | CloudWatch →「すべてのメトリクス」→ Lambda → 関数名が `HappinessPhotoApp-Fn` で始まるもの。統計は「合計」 | どちらも 0 |
 | `Duration` | 同じ場所。統計は「最大」 | 15秒未満 |
-| `4xx`、`5xx` | CloudWatch →「すべてのメトリクス」→ ApiGateway。統計は「合計」 | どちらも 0（鍵の違う URL を開くと `4xx` が増える） |
+| `4xx`、`5xx` | CloudWatch →「すべてのメトリクス」→ ApiGateway。統計は「合計」 | どちらも 0（鍵の違う URL を開いたときと、閉じたセッションに写真を送ったときは `4xx` が増える） |
 | 「おくれなかったよ」が出た回数 | テストをする人が数える | 0 |
 
 0 でないものがあれば、Lambda のロググループ（名前に `HappinessPhotoApp-FnLogGroup` が入るもの）でエラーの行を見ます。
 
-## QR ページの開き方
+## 管理の画面と QR ページの開き方
 
-QR ページの URL には鍵が入っています。CloudShell で次を実行すると表示されます（人に見せたり、どこかに貼ったりしないでください）。
+1. CloudShell で管理の鍵を表示します（人に見せたり、どこかに貼ったりしないでください）。
 
-```bash
-printf 'https://photo.ntalab.foo/e/%s/qr\n' "$(aws ssm get-parameter --region ap-northeast-1 --name /happiness-photo/event-key --with-decryption --query Parameter.Value --output text)"
-```
+   ```bash
+   aws ssm get-parameter --region ap-northeast-1 --name /happiness-photo/event-key --with-decryption --query Parameter.Value --output text
+   ```
 
-## 鍵の入れ替えと QR の作り直し
+2. 自分の端末で `https://photo.ntalab.foo/kanri` を開き、鍵を入れます。鍵はその端末に残るので、次からは入れずに開けます。
+3. 使うセッションの「QR を開く」か「中央端末」を押します。中央端末のタブレットには管理の鍵を入れず、「中央端末」で開いたページの URL を送ります。
 
-イベントまでに一度決めたら、ふつうは変えません。変えるときは次のとおりです。
+前に使っていた `/e/<管理の鍵>/qr` の形の URL は、開けません（404）。
+
+## 鍵の入れ替え
+
+鍵は、管理の鍵とセッションの鍵（URL に入っているもの）の2種類です。どちらを替えても、写真は残ります。
+
+| 起きたこと | すること |
+|---|---|
+| セッションの管理を初めて本番に出した | 管理の鍵を1回入れ替える（**必ず**。前の鍵は、これまでの QR に載っているため） |
+| 前の版に戻したあと、また新しい版にした | 管理の鍵を1回入れ替える（前の版の間は、管理の鍵が QR に載るため） |
+| セッションの URL か QR が漏れた | 管理の画面で、そのセッションの「URL を作り直す」を押し、QR を配り直す。管理の鍵は替えなくてよい |
+| 管理の鍵が漏れた | 管理の鍵を入れ替えたうえで、開いているセッション全部の「URL を作り直す」を押し、QR を配り直す |
+
+「URL を作り直す」を押すと、前の URL で開いている画面は使えなくなり、まだ送れていない写真は送れません。
+
+### 管理の鍵を入れ替える
+
+セッションの URL と QR は、そのまま使えます。
 
 1. CloudShell で新しい鍵を入れます（値は画面に出しません）。
 
@@ -226,7 +257,7 @@ printf 'https://photo.ntalab.foo/e/%s/qr\n' "$(aws ssm get-parameter --region ap
    aws lambda update-function-configuration --region ap-northeast-1 --function-name "$(aws cloudformation describe-stacks --region ap-northeast-1 --stack-name HappinessPhotoApp --query "Stacks[0].Outputs[?OutputKey=='FunctionName'].OutputValue | [0]" --output text)" --description "happiness-photo app (key rotated $(date +%F-%H%M))" --query LastModified
    ```
 
-3. 上の「QR ページの開き方」で新しい URL を開き、QR を作り直して、印刷し直します。前の QR は使えなくなります。
+3. 上の「管理の画面と QR ページの開き方」で新しい鍵を表示し、管理の画面で入れ直します。
 
 ## 予算アラートの宛先を変える
 
@@ -239,8 +270,8 @@ aws ssm put-parameter --region ap-northeast-1 --name /happiness-photo/budget-ema
 ## 手元の PC に戻す（当日までに AWS で合格できなかったとき）
 
 1. 1周目のとおり、手元の PC で `EVENT_KEY=<鍵> npm start` を動かし、トンネルで外から開けるようにします（リポジトリの `README.md`）。
-   鍵は AWS と同じ値を使ってかまいません（上の「QR ページの開き方」のコマンドで、鍵の部分だけを使います）。
-2. URL が変わるので、**手元の QR ページを新しい URL で開いて QR を作り直し、印刷し直します。**
+   鍵は AWS と同じ値を使ってかまいません（上の「管理の画面と QR ページの開き方」の 1 で表示します）。
+2. AWS で作ったセッションは引き継がれず、URL も変わります。**新しいアドレスで `/kanri` を開いてセッションを作り、その QR を印刷し直します。**
 3. AWS に送った写真は、写真の S3 と DynamoDB の表に残っています（手元の `data/` には入りません）。
 
 ## 手元で構成を確かめる

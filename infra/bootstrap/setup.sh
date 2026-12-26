@@ -177,11 +177,11 @@ printf '  Secrets のタブ    AWS_ACCOUNT_ID  %s\n' "$ACCOUNT_ID"
 printf '  Variables のタブ  HOSTED_ZONE_ID  %s\n' "$ZONE_ID"
 printf '（アカウントの番号は、公開のログに出ないように必ず Secrets に入れてください。変数には入れません）\n'
 
-# ---- 7. QR ページの URL ----
-step "7. 配り終わったら、QR ページの URL（鍵入り）は次のコマンドで表示できます"
+# ---- 7. 管理の鍵 ----
+step "7. 配り終わったら、https://${DOMAIN}/kanri を開き、次のコマンドで表示した管理の鍵を入れます"
 cat <<EOF
-  printf 'https://${DOMAIN}/e/%s/qr\n' "\$(aws ssm get-parameter --region ${REGION} --name ${EVENT_KEY_PARAM} --with-decryption --query Parameter.Value --output text)"
-（鍵の入った URL です。人に見せたり、どこかに貼ったりしないでください）
+  aws ssm get-parameter --region ${REGION} --name ${EVENT_KEY_PARAM} --with-decryption --query Parameter.Value --output text
+（人に見せたり、どこかに貼ったりしないでください）
 EOF
 
 printf '\n準備が終わりました。\n'

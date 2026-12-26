@@ -3,9 +3,18 @@
 // （同時の取り合いを再現するため）。2つの置き場（別の Lambda のつもり）が同じ差し替えを共有できる。
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
-export const TEST_KEY = 'test-key-0123456789abcdef';
+export const TEST_KEY = 'test-key-0123456789abcdef'; // 管理の鍵
+
+// 置き場に先に入れておく、鍵の決まったセッション1
+export const FIRST_SESSION = { id: 1, name: 'これまでのテスト', secret: '0123456789abcdef'.repeat(2), status: 'open' };
+export const SESSION_KEY = `1-${FIRST_SESSION.secret}`;
+
+export function seedSession(ddb, { id, ...fields } = FIRST_SESSION) {
+  ddb.items.set(`session#${id}`, { pk: 'session', sk: id, ...fields });
+  return ddb;
+}
 
 export function awsError(name, message, extra = {}) {
   const err = new Error(message);
@@ -91,45 +100,67 @@ export function createMockS3() {
 }
 
 // DynamoDB（@aws-sdk/lib-dynamodb の形）：項目を pk と sk で持つ。
-// TransactWrite は、条件（attribute_not_exists、#n = :n）をすべて確かめてから全部を書き、
+// TransactWrite は、Put と ConditionCheck の条件をすべて確かめてから全部を書き、
 // 1つでも合わなければ何も書かずに TransactionCanceledException を投げる。
+// 本物と同じく、別名にしていない予約語と、使っていない別名・値は断る。
+const RESERVED = new Set(['name', 'status', 'comment']);
+
+function validationError(message) {
+  return awsError('ValidationException', message);
+}
+
+function checkExpressions({
+  ConditionExpression = '', UpdateExpression = '',
+  ExpressionAttributeNames: names = {}, ExpressionAttributeValues: values = {},
+}) {
+  const tokens = `${ConditionExpression} ${UpdateExpression}`.match(/[#:]?\w+/g) ?? [];
+  const reserved = tokens.find((token) => RESERVED.has(token));
+  if (reserved) throw validationError(`予約語: ${reserved}`);
+  const unused = [...Object.keys(names), ...Object.keys(values)].find((key) => !tokens.includes(key));
+  if (unused) throw validationError(`使っていない: ${unused}`);
+  const unknown = tokens.find((t) => (t[0] === '#' && !Object.hasOwn(names, t)) || (t[0] === ':' && !Object.hasOwn(values, t)));
+  if (unknown) throw validationError(`決めていない: ${unknown}`);
+}
+
 export function createMockDynamo({ pageSize = Infinity } = {}) {
   const failures = makeFailures();
   const items = new Map();
   const calls = [];
   const keyOf = (item) => `${item.pk}#${item.sk}`;
 
-  function conditionHolds(put) {
-    const expr = put.ConditionExpression;
-    if (!expr) return true;
-    const current = items.get(keyOf(put.Item));
-    if (expr === 'attribute_not_exists(pk)') return current === undefined;
-    const m = expr.match(/^(#\w+) = (:\w+)$/);
-    if (m) {
-      const attr = put.ExpressionAttributeNames[m[1]];
-      return current !== undefined && current[attr] === put.ExpressionAttributeValues[m[2]];
-    }
-    throw new Error(`DynamoDB の差し替え: 知らない条件 ${expr}`);
+  // 条件：attribute_exists / attribute_not_exists、#x = :v、#x <> :v を AND でつないだもの
+  function conditionHolds(input) {
+    checkExpressions(input);
+    const { ConditionExpression, ExpressionAttributeNames: names = {}, ExpressionAttributeValues: values = {} } = input;
+    if (!ConditionExpression) return true;
+    const current = items.get(keyOf(input.Item ?? input.Key)) ?? {};
+    return ConditionExpression.split(' AND ').every((part) => {
+      const exists = part.match(/^attribute_(not_)?exists\((\w+)\)$/);
+      if (exists) return Object.hasOwn(current, exists[2]) !== Boolean(exists[1]);
+      const compare = part.match(/^(#\w+) (=|<>) (:\w+)$/);
+      if (!compare) throw new Error(`DynamoDB の差し替え: 知らない条件 ${part}`);
+      return (current[names[compare[1]]] === values[compare[3]]) === (compare[2] === '=');
+    });
   }
 
-  // 1件の書きかえ：attribute_exists / attribute_not_exists を AND でつないだ条件と、SET だけを扱う
-  function update({
-    Key, ConditionExpression, UpdateExpression, ReturnValues,
-    ExpressionAttributeNames: names = {}, ExpressionAttributeValues: values = {},
-  }) {
-    const current = items.get(keyOf(Key));
-    for (const part of ConditionExpression.split(' AND ')) {
-      const m = part.match(/^attribute_(not_)?exists\((\w+)\)$/);
-      if (!m) throw new Error(`DynamoDB の差し替え: 知らない条件 ${part}`);
-      const exists = current !== undefined && Object.hasOwn(current, m[2]);
-      if (exists === Boolean(m[1])) throw awsError('ConditionalCheckFailedException', 'The conditional request failed');
-    }
-    const next = { ...Key, ...current };
-    for (const part of UpdateExpression.replace(/^SET /, '').split(', ')) {
+  function requireCondition(input) {
+    if (!conditionHolds(input)) throw awsError('ConditionalCheckFailedException', 'The conditional request failed');
+  }
+
+  // 1件の書きかえ：SET と、そのあとの REMOVE だけを扱う
+  function update(input) {
+    requireCondition(input);
+    const { Key, UpdateExpression, ReturnValues, ExpressionAttributeNames: names = {}, ExpressionAttributeValues: values = {} } = input;
+    const attrOf = (token) => (token.startsWith('#') ? names[token] : token);
+    const next = { ...Key, ...items.get(keyOf(Key)) };
+    const clauses = UpdateExpression.match(/^SET (.+?)(?: REMOVE (\w+))?$/);
+    if (!clauses) throw new Error(`DynamoDB の差し替え: 知らない書きかえ ${UpdateExpression}`);
+    for (const part of clauses[1].split(', ')) {
       const m = part.match(/^(#?\w+) = (:\w+)$/);
-      if (!m || !Object.hasOwn(values, m[2])) throw new Error(`DynamoDB の差し替え: 知らない書きかえ ${part}`);
-      next[m[1].startsWith('#') ? names[m[1]] : m[1]] = values[m[2]];
+      if (!m) throw new Error(`DynamoDB の差し替え: 知らない書きかえ ${part}`);
+      next[attrOf(m[1])] = values[m[2]];
     }
+    if (clauses[2]) delete next[clauses[2]];
     items.set(keyOf(Key), next);
     return ReturnValues === 'ALL_NEW' ? { Attributes: structuredClone(next) } : {};
   }
@@ -161,15 +192,20 @@ export function createMockDynamo({ pageSize = Infinity } = {}) {
         };
       }
       if (command instanceof UpdateCommand) return update(command.input);
+      if (command instanceof PutCommand) {
+        requireCondition(command.input);
+        items.set(keyOf(command.input.Item), structuredClone(command.input.Item));
+        return {};
+      }
       if (command instanceof TransactWriteCommand) {
-        const puts = command.input.TransactItems.map((t) => t.Put);
-        if (puts.some((p) => !p)) throw new Error('DynamoDB の差し替え: Put 以外のトランザクションは扱わない');
+        const steps = command.input.TransactItems.map((t) => t.Put ?? t.ConditionCheck);
+        if (steps.some((s) => !s)) throw new Error('DynamoDB の差し替え: Put と ConditionCheck 以外のトランザクションは扱わない');
         // 条件の確かめと書き込みのあいだに await を挟まない（本物と同じく、まとめて1回で行う）
-        const reasons = puts.map((p) => (conditionHolds(p) ? { Code: 'None' } : { Code: 'ConditionalCheckFailed' }));
+        const reasons = steps.map((p) => (conditionHolds(p) ? { Code: 'None' } : { Code: 'ConditionalCheckFailed' }));
         if (reasons.some((r) => r.Code !== 'None')) {
           throw awsError('TransactionCanceledException', 'Transaction cancelled', { CancellationReasons: reasons });
         }
-        for (const p of puts) items.set(keyOf(p.Item), structuredClone(p.Item));
+        for (const { Item } of steps) if (Item) items.set(keyOf(Item), structuredClone(Item));
         return {};
       }
       throw new Error(`DynamoDB の差し替え: 知らないコマンド ${command.constructor.name}`);
