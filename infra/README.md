@@ -181,6 +181,13 @@ Lambda のロググループ（名前に `HappinessPhotoApp-FnLogGroup` が入�
 | `… できませんでした … CommentError（理由）` | 返事が長すぎる、形が違う、AI が断ったなどで使わなかった |
 | 行がない | `commentModelId` が空か、送ってから10分をすぎた写真 |
 
+かかった時間と料金は、CloudShell で次を実行するとまとめて見られます（3日分。料金は Nova 2 Lite の東京の単価と、1ドル160円で計算）。
+
+```bash
+G=$(aws logs describe-log-groups --region ap-northeast-1 --log-group-name-prefix HappinessPhotoApp-FnLogGroup --query 'logGroups[0].logGroupName' --output text)
+aws logs filter-log-events --region ap-northeast-1 --log-group-name "$G" --filter-pattern '"ひとこと"' --start-time $(date -d '3 days ago' +%s000) --query 'events[].[message]' --output text | grep -o 'ひとこと: .*' | awk '{print} /できました/{n++; t=$5; sub("ms","",t); if(t<=8000)f++; c+=($7*0.396+$9*3.311)/1000000*160} /できませんでした/{e++} END{printf "\nできた %d枚、失敗 %d枚、8秒以内 %d枚、1枚あたり %.3f円\n", n, e, f, (n ? c/n : 0)}'
+```
+
 ## 30分テストのあとに数値を見る
 
 監視の画面やエラーの知らせは作っていません。30分テストのあとに、AWS の画面で次を見ます（東京リージョン、テストした時間帯に絞る）。
