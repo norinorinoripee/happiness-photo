@@ -9,7 +9,10 @@ import { AppStack } from './app-stack.js';
 // メールアドレスの形（setup.sh の確かめと同じ）
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-export function buildStacks(app, { account, hostedZoneId, lambdaBuildDir, budgetEmail }) {
+// commentModelId はふつう config.js の値を使う（テストでだけ差し替える）
+export function buildStacks(app, {
+  account, hostedZoneId, lambdaBuildDir, budgetEmail, commentModelId = config.commentModelId,
+}) {
   if (!account) throw new Error('buildStacks: account がありません');
   if (!hostedZoneId) throw new Error('buildStacks: hostedZoneId がありません');
   if (!lambdaBuildDir) throw new Error('buildStacks: lambdaBuildDir がありません');
@@ -45,6 +48,7 @@ export function buildStacks(app, { account, hostedZoneId, lambdaBuildDir, budget
     table: data.table,
     lambdaBuildDir,
     budgetEmail,
+    commentModelId,
     description: 'happiness-photo: CloudFront, API, Lambda, budget',
   });
   appStack.addStackDependency(cert);

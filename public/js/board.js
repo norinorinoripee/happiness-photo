@@ -1,8 +1,10 @@
 // 中央端末ページ（FR4、FR4.1、NFR1、NFR2）
 // 3秒ごとに新しい写真を問い合わせ、1枚ずつ大きく出してから一覧の先頭に足す。操作はいらない。
+// AI のひとことは写真より遅れてできるので、まだの写真も少しの間だけ問い合わせ直し、できたら足す。
 import { pickTier } from './glow.js';
 import { createBoardFeed } from './board-feed.js';
 import { createEffects } from './effects.js';
+import { bigShowExtraMs, commentElements, createCommentWaiter } from './comments.js';
 
 const POLL_MS = 3000;
 const PRELOAD_MS = 1000; // 大きく出す前に、写真の読み込みを待つ長さの上限
@@ -16,9 +18,14 @@ const apiBase = `/api/e/${key}`;
 const list = document.getElementById('board-list');
 const status = document.getElementById('board-status');
 
-let config = null; // { teams, tiers }
+let config = null; // { teams, tiers, comments }
 let lastId = 0;
 let count = 0; // 一覧に並べた枚数
+let isLoaded = false; // 最初の一覧を受け取ったか
+let bigShow = null; // いま大きく出している写真 { id, showComment }
+const known = new Map(); // 番号 → 受け取った写真。ひとことがあとから届いたら、ここの記録に足す
+const captions = new Map(); // 番号 → 一覧の説明の要素
+const waiter = createCommentWaiter();
 const effects = createEffects();
 const feed = createBoardFeed({ show: showBig, add: addToList });
 
@@ -78,7 +85,8 @@ function renderItem(photo) {
     textElement('span', 'board-score', `${photo.score} てん`),
   );
   if (tier.label) caption.append(textElement('span', 'board-tier', tier.label));
-  caption.append(...topicElements('span', 'board-topic', photo));
+  caption.append(...topicElements('span', 'board-topic', photo), ...commentElements('span', 'board', photo));
+  captions.set(photo.id, caption);
 
   li.append(frame, caption);
   return li;
@@ -98,7 +106,8 @@ function addToList(photo) {
 // 大きな表示の部品を作る（FR2）。写真が読めなければ、名前と点数だけを出す。
 function createBigView(photo) {
   const layer = document.createElement('div');
-  layer.className = 'board-show';
+  // ひとことが出ても写真と点数が動かないように、はじめから場所を空けておく
+  layer.className = config?.comments ? 'board-show with-comment' : 'board-show';
   layer.setAttribute('data-testid', 'board-show');
   layer.setAttribute('aria-hidden', 'true'); // 同じ内容がすぐ一覧に並ぶ
 
@@ -122,6 +131,8 @@ function createBigView(photo) {
 
   const score = textElement('p', 'board-show-score', '0');
   const label = textElement('p', 'board-show-tier', '');
+  const comment = document.createElement('div');
+  comment.className = 'board-show-comment-area';
   const text = document.createElement('div');
   text.className = 'board-show-text';
   text.append(
@@ -130,18 +141,33 @@ function createBigView(photo) {
     score,
     textElement('p', 'board-show-unit', 'てん'),
     label,
+    comment,
   );
   layer.append(frame, text);
-  return { layer, frame, score, label, ready };
+  return { layer, frame, score, label, comment, ready };
 }
 
-// 新しい写真を ms の間だけ画面いっぱいに出し、スマホと同じ段階の演出をする（FR2、FR4.1）
+// 新しい写真を ms の間だけ画面いっぱいに出し、スマホと同じ段階の演出をする（FR2、FR4.1）。
+// ひとことは点数が決まってから出す。途中で届いたら、読めるように少しだけ延ばす（FR1.2）
 async function showBig(photo, ms) {
   const tier = tierOf(photo);
   const view = createBigView(photo);
   await Promise.race([view.ready, wait(PRELOAD_MS)]);
+  const startedAt = performance.now();
+  let leaveAt = startedAt + ms - LEAVE_MS;
+  let canShowComment = false; // 点数が決まってから、消え始めるまで
+
+  function showComment() {
+    if (!canShowComment) return;
+    const elements = commentElements('p', 'board-show', photo);
+    if (elements.length === 0) return;
+    view.comment.replaceChildren(...elements);
+    leaveAt += bigShowExtraMs({ ms, shownAtMs: performance.now() - startedAt, leaveMs: LEAVE_MS });
+  }
+
   try {
     document.body.append(view.layer);
+    bigShow = { id: photo.id, showComment };
     const countMs = ms * COUNT_RATE;
     effects.reveal({
       scoreEl: view.score,
@@ -156,12 +182,17 @@ async function showBig(photo, ms) {
         view.frame.style.setProperty('--glow-color', tier.color);
         view.frame.classList.remove('glow-wait');
         view.frame.classList.add(`glow-level-${tier.level}`);
+        canShowComment = true;
+        showComment();
       },
     });
-    await wait(ms - LEAVE_MS);
+    // 待っている間に、ひとことが届いて延びることがある
+    for (let left = leaveAt - performance.now(); left > 0; left = leaveAt - performance.now()) await wait(left);
+    bigShow = null;
     view.layer.classList.add('is-leaving');
     await wait(LEAVE_MS);
   } finally {
+    bigShow = null;
     effects.stop();
     view.layer.remove();
   }
@@ -175,15 +206,48 @@ async function loadConfig() {
   config = data;
 }
 
+// もう受け取った写真に、あとからできたひとことを足す（FR1.2）。
+// 記録に足すので、これから大きく出すときや一覧に並ぶときにも出る
+function receiveComment(photo, { comment, topicClear }) {
+  if (!comment || photo.comment) return;
+  Object.assign(photo, { comment, topicClear });
+  waiter.done(photo.id);
+  try {
+    if (bigShow?.id === photo.id) bigShow.showComment();
+    captions.get(photo.id)?.append(...commentElements('span', 'board', photo));
+  } catch (err) {
+    console.error('ひとことを出せませんでした:', err);
+  }
+}
+
+// 受け取った写真を、はじめて見るものと、ひとことを待っていたものに分ける。
+// はじめて見るものだけを feed に渡すので、二重に大きく出たり、2回並んだりしない
+function receivePhotos(photos) {
+  const fresh = [];
+  for (const photo of photos) {
+    lastId = Math.max(lastId, photo.id);
+    const before = known.get(photo.id);
+    if (before) {
+      receiveComment(before, photo);
+      continue;
+    }
+    known.set(photo.id, photo);
+    fresh.push(photo);
+    // 最初の一覧の写真は、前に撮ったものなので待たない（FR1.3）
+    if (isLoaded && config.comments && !photo.comment) waiter.add(photo.id);
+  }
+  isLoaded = true;
+  feed.receive(fresh);
+}
+
 async function poll() {
   try {
     if (!config) await loadConfig();
-    const res = await fetch(`${apiBase}/photos?after=${lastId}`, { cache: 'no-store' });
+    const res = await fetch(`${apiBase}/photos?after=${waiter.after(lastId)}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`photos ${res.status}`);
     const { photos } = await res.json();
-    // 受け取った時点で進めるので、大きく出している間に同じ写真をもう一度取りに行かない
-    for (const photo of photos) lastId = Math.max(lastId, photo.id);
-    feed.receive(photos);
+    // 受け取った時点で進めるので、大きく出している間に同じ写真をもう一度出さない
+    receivePhotos(photos);
     updateStatus();
     status.dataset.kind = 'info';
   } catch (err) {

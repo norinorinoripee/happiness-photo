@@ -9,6 +9,8 @@ flowchart TD
   team["team.js"] --> glow["glow.js"]
   team --> scoring["scoring.js"]
   team --> effects["effects.js"]
+  team --> topics["topics.js"]
+  team --> history["history.js"]
   board["board.js"] --> glow
   board --> effects
   board --> feed["board-feed.js"]
@@ -24,16 +26,17 @@ flowchart TD
   appstack --> conf
 ```
 
-文字での説明：撮影ページは光り方、演出、点数の部品を、中央端末は光り方、演出、写真の順番の部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
+文字での説明：撮影ページは光り方、演出、点数、お題、履歴の部品を、中央端末は光り方、演出、写真の順番の部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
 
 ## import ではないつながり
 
 | 使う側 | 頼っているもの |
 |---|---|
 | `team.js` | 実行時に `/vendor/face-api/` から読む JS とモデル |
-| `team.js`、`board.js` | `glow.css` のクラスの名前 `glow-level-0`〜`3`、`glow-wait` と `--glow-color` |
-| `effects.js` | `glow.css` のクラスの名前 `is-counting`、`effect-canvas`、`effect-front`、`effect-night`、`is-night` |
-| `team.js` | `team.html` の要素の id。見つからない要素の扱いはない |
+| `team.js`、`board.js` | `glow.css` のクラスの名前 `glow-level-0`〜`3`、`glow-wait` と `--glow-color`（`history.js` は `--glow-color` だけ） |
+| `effects.js` | `glow.css` のクラスの名前 `digit-box`、`is-set`、`is-counting`、`is-revealed`、`effect-canvas`、`effect-front`、`effect-night`、`is-night` |
+| `effects.js` | `app.css` の `is-caption`（発表の途中の一文） |
+| `team.js` | `team.html` の要素の id。お題と履歴の要素だけは、なくても動く |
 | `build-mock.js` | `public/js/` のファイルの名前と、特定の行の文字 |
 | `infra/lib/app-stack.js` | `build-lambda.js` が作る `.lambda-build/` |
 | `deploy-aws.yml` | App スタックの出力 `AssetsBucketName`、`DistributionId` |
@@ -42,6 +45,8 @@ flowchart TD
 ## アプリと構成の分け方
 
 `package.json` は2つに分かれています。CDK が Lambda の荷物に入らないようにするためです。face-api はアプリの依存にありますが、ブラウザで使うものなので、荷物からは最後に除きます。
+
+AWS の部品は `@aws-sdk/client-s3`、`client-dynamodb`、`client-ssm`、`lib-dynamodb` だけです。Bedrock を呼ぶ部品（`@aws-sdk/client-bedrock-runtime`）は入っていません。Lambda の荷物は `package-lock.json` から `npm ci --omit=dev` で作るので、足すときは `package.json` と `package-lock.json` の両方を直します。
 
 ## 外のサービス
 
@@ -52,4 +57,4 @@ flowchart TD
 | Route 53 の既存のホストゾーン | 配るとき | CDK が ID で参照 |
 | GitHub Pages | モックの公開 | GitHub Actions |
 
-画面は外部の CDN や外部の API を使いません。判定モデルも自分の場所から配ります。
+画面は外部の CDN や外部の API を使いません。判定モデルも自分の場所から配ります。サーバーも、AWS の外や AI のサービスを呼びません。

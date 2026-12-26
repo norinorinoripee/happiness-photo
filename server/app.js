@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { createStore } from './store.js';
+import { CommentError } from './commenter.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -19,6 +20,8 @@ const JSON_BODY_LIMIT = '5.8mb';
 const TOO_LARGE_MESSAGE = '画像が大きすぎます（4MB まで）';
 const JPEG_DATA_URL_PREFIX = 'data:image/jpeg;base64,';
 const MAX_TOPIC_LENGTH = 40;
+// ひとことを作るのは、送ってからこの時間までの写真だけ（前に撮った写真には作らない。FR1.3）
+const COMMENT_WINDOW_MS = 10 * 60 * 1000;
 
 // 鍵が違うときなどに返す 404。鍵が正しいかどうかは区別できないようにする。
 class NotFound extends Error {}
@@ -140,14 +143,22 @@ function normalizePublicBaseUrl(value) {
   return url.origin;
 }
 
+// ログに出してよい失敗の理由だけを選ぶ（NFR4）。AWS のエラーの文は、アカウントの番号の入った ARN を含むので出さない
+function failureReason(err) {
+  const parts = [err?.name || 'Error', err?.$metadata?.httpStatusCode, err instanceof CommentError ? err.message : ''];
+  return parts.filter(Boolean).join(' ');
+}
+
 // async の route のエラーを error ハンドラーへ渡す
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-// store: 置き場（add / list / get / readImage。すべて非同期）。
+// store: 置き場（add / list / get / readImage / claimComment / setComment。すべて非同期）。
 //        渡されなければ1周目どおり手元の data/ に置く（createStore({ dataDir })）。
 //        AWS では server/lambda.js が S3 と DynamoDB の置き場（server/aws-store.js）を渡す。
 // publicBaseUrl: QR と URL の元（例 https://photo.ntalab.foo）。なければ受け取った Host から作る。
 // healthCheck:   渡されたときだけ GET /api/healthz を足す（鍵なし。{"ok":true} だけを返す）。
+// commenter:     写真のひとことを作る関数（server/commenter.js の createCommenter）。なければひとことの機能は止まる。
+// logger, now:   ひとことの結果のログの出し先と、今の時刻（ミリ秒）
 export async function createApp({
   eventKey,
   dataDir,
@@ -155,6 +166,9 @@ export async function createApp({
   store: givenStore,
   publicBaseUrl: givenPublicBaseUrl,
   healthCheck,
+  commenter,
+  logger = console,
+  now = Date.now,
 }) {
   if (typeof eventKey !== 'string' || eventKey.length < 16) {
     throw new Error('EVENT_KEY は16文字以上にしてください');
@@ -216,7 +230,7 @@ export async function createApp({
   api.get('/config', wrap(async (_req, res) => {
     const [teams, tiers, topics] = await Promise.all([loadTeams(configDir), loadGlow(configDir), loadTopics(configDir)]);
     res.set('Cache-Control', 'no-store');
-    res.json({ teams, tiers, topics });
+    res.json({ teams, tiers, topics, comments: Boolean(commenter) });
   }));
 
   api.post('/photos', wrap(async (req, res) => {
@@ -255,6 +269,35 @@ export async function createApp({
     res.set('Cache-Control', 'private, no-store');
     res.type('image/jpeg');
     res.send(image);
+  }));
+
+  // 写真にひとことを足し、足したあとの記録を返す（FR1〜FR1.3）。
+  // 失敗しても、ログに書いてひとことなしの記録を返す（画面にエラーを出さない。NFR1）。
+  // ログは番号、時間、トークン数、エラーの名前だけ。写真、ひとこと、お題は書かない（NFR4）
+  async function addComment(photo) {
+    const startedAt = now();
+    try {
+      // 同時に頼まれても、AI を呼ぶのは印を付けられた1つだけ
+      if (!await store.claimComment(photo.id)) return await store.get(photo.id) ?? photo;
+      const image = await store.readImage(photo);
+      const { comment, topicClear, usage } = await commenter({ image, topic: photo.topic });
+      const updated = await store.setComment(photo.id, { comment, topicClear });
+      logger.log(`ひとこと: 写真 ${photo.id} できました ${now() - startedAt}ms 入力 ${usage?.inputTokens} 出力 ${usage?.outputTokens} トークン`);
+      return updated;
+    } catch (err) {
+      logger.error(`ひとこと: 写真 ${photo.id} できませんでした ${now() - startedAt}ms ${failureReason(err)}`);
+      return photo;
+    }
+  }
+
+  api.post('/photos/:id/comment', wrap(async (req, res) => {
+    const id = parseIntStrict(req.params.id);
+    const photo = Number.isNaN(id) ? null : await store.get(id);
+    if (!photo) throw new NotFound();
+    const isNew = now() - Date.parse(photo.createdAt) <= COMMENT_WINDOW_MS;
+    const canAsk = commenter && !photo.comment && isNew;
+    res.set('Cache-Control', 'no-store');
+    res.json({ photo: canAsk ? await addComment(photo) : photo });
   }));
 
   api.get('/qr', wrap(async (req, res) => {

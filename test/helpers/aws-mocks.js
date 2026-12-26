@@ -3,7 +3,7 @@
 // （同時の取り合いを再現するため）。2つの置き場（別の Lambda のつもり）が同じ差し替えを共有できる。
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 export const TEST_KEY = 'test-key-0123456789abcdef';
 
@@ -112,6 +112,28 @@ export function createMockDynamo({ pageSize = Infinity } = {}) {
     throw new Error(`DynamoDB の差し替え: 知らない条件 ${expr}`);
   }
 
+  // 1件の書きかえ：attribute_exists / attribute_not_exists を AND でつないだ条件と、SET だけを扱う
+  function update({
+    Key, ConditionExpression, UpdateExpression, ReturnValues,
+    ExpressionAttributeNames: names = {}, ExpressionAttributeValues: values = {},
+  }) {
+    const current = items.get(keyOf(Key));
+    for (const part of ConditionExpression.split(' AND ')) {
+      const m = part.match(/^attribute_(not_)?exists\((\w+)\)$/);
+      if (!m) throw new Error(`DynamoDB の差し替え: 知らない条件 ${part}`);
+      const exists = current !== undefined && Object.hasOwn(current, m[2]);
+      if (exists === Boolean(m[1])) throw awsError('ConditionalCheckFailedException', 'The conditional request failed');
+    }
+    const next = { ...Key, ...current };
+    for (const part of UpdateExpression.replace(/^SET /, '').split(', ')) {
+      const m = part.match(/^(#?\w+) = (:\w+)$/);
+      if (!m || !Object.hasOwn(values, m[2])) throw new Error(`DynamoDB の差し替え: 知らない書きかえ ${part}`);
+      next[m[1].startsWith('#') ? names[m[1]] : m[1]] = values[m[2]];
+    }
+    items.set(keyOf(Key), next);
+    return ReturnValues === 'ALL_NEW' ? { Attributes: structuredClone(next) } : {};
+  }
+
   return {
     calls,
     items,
@@ -138,6 +160,7 @@ export function createMockDynamo({ pageSize = Infinity } = {}) {
           LastEvaluatedKey: more ? { pk: page.at(-1).pk, sk: page.at(-1).sk } : undefined,
         };
       }
+      if (command instanceof UpdateCommand) return update(command.input);
       if (command instanceof TransactWriteCommand) {
         const puts = command.input.TransactItems.map((t) => t.Put);
         if (puts.some((p) => !p)) throw new Error('DynamoDB の差し替え: Put 以外のトランザクションは扱わない');

@@ -4,7 +4,7 @@
 
 ```text
 public/            画面（HTML、css/、js/）
-config/            チームの名前と光り方の段階
+config/            チームの名前、光り方の段階、お題
 server/            Express のアプリ、2つの入口、2つの置き場
 mock/              GitHub Pages のモックだけで使うもの
 scripts/           モックと Lambda の荷物を作る。hooks/ は応答の言語の確かめ
@@ -21,7 +21,7 @@ data/              手元で動かしたときの写真と記録（Git には入
 | 画面 | `public/team.html`、`board.html`、`qr.html` |
 | 見た目 | `public/css/app.css`（全体）、`public/css/glow.css`（光る演出）、`mock/mock.css` |
 | 画面の動き | `public/js/team.js`、`board.js`、`qr.js` |
-| 画面の部品（テストからも使う） | `public/js/glow.js`、`scoring.js`、`effects.js`、`board-feed.js` |
+| 画面の部品（テストからも使う） | `public/js/glow.js`、`scoring.js`、`effects.js`、`board-feed.js`、`topics.js`、`history.js` |
 | 入口 | `server/index.js`、`server/lambda.js` |
 | 経路と入力の確かめ | `server/app.js` |
 | 置き場 | `server/store.js`、`server/aws-store.js` |
@@ -33,17 +33,48 @@ data/              手元で動かしたときの写真と記録（Git には入
 
 `public/js/team.js` の順番です。
 
-1. `start`：URL から鍵とチームを決め、`loadConfig` で設定を読み、撮影ボタンを使えるようにしてから、判定モデルを読みます。
-2. ボタンを押すと、すぐにカメラ（ファイル選択）が開きます。間にはさむ画面はありません。
+1. `start`：URL から鍵とチームを決め、`loadConfig` で設定を読み、お題を出し、撮影ボタンを使えるようにしてから、判定モデルを読みます。最後に履歴を読みます。
+2. ボタンを押すと、そのとき出ていたお題を覚え、すぐにカメラ（ファイル選択）が開きます。間にはさむ画面はありません。
 3. `handleFile`：前の演出を止め、ボタンを止め、縮小、判定、点数の計算をします。
 4. 顔がなければ `hideResult` で結果を隠して終わります。送りません。
-5. `showResult`：写真を出し、結果の場所へ画面を動かし、演出を始めます。終わりは待ちません。
-6. `trySend`：続けて送ります。成功すると `pending` を空にし、返った記録は捨てます。失敗すると「もう一度 おくる」を出します。
+5. `showResult`：写真を出し、結果の場所へ画面を動かし、点数の発表を始めます。終わりは待ちません。
+6. `trySend`：続けて `{ team, score, image, topic? }` を送ります。成功すると「おくったよ！」を出し、`pending` を空にします。失敗すると「もう一度 おくる」を出します。送信に時間の上限はありません。
+7. `finishShot`：送信が成功したあと、発表の終わりを待ってから、返った記録と手元の画像で履歴の先頭に足し、次のお題に変えます。
 
+- 送っている間は、撮影ボタンを押せません。サーバーの返事が遅くなると、次を撮れるまでの時間もそのまま延びます。
 - 送り終わるとボタンが戻るので、演出の途中でも次を撮れます。次の写真を選ぶと、前の演出は止まります。
-- 持っている写真は、いま出している1枚と、送れなかった1枚だけです。ページを開き直すと、どちらも消えます。
+- 次の写真を撮ると結果の枠は書きかわります。前の写真に関わる知らせをあとから出すなら、いま出ている写真のものかを確かめる必要があります。
+- お題と履歴の処理は `safely` で囲み、失敗しても撮影と送信を続けます。
+- 送れなかった写真は1枚だけ持ちます。ページを開き直すと消えます。
 - 固定の文「しあわせそうな かおを とってね！」が `team.html` の見出しの下にあります。
 - 設定はページを開いたときに読みます。失敗したら次の撮影のときに読み直します。
+
+## 履歴の読み方
+
+`public/js/history.js` の動きです。
+
+- 一覧（`GET /photos?after=0`）を読むのは、ページを開いたときの1回です。失敗していたときだけ、次に送れたあとで読み直します。ほかのスマホで撮った写真は、開き直すまで出ません。
+- `merge` は自分のチームだけを残し、同じ番号は1枚にします。手元の記録の値がサーバーの値より優先です。
+- `render` は、まだ出していない番号だけを足します。**すでに出した1枚の文字は、記録が変わっても書きかえません。**
+- 1枚に出すのは、写真、点数、あればお題です。押すと、同じ要素のまま画面いっぱいに広がります。
+- 撮ったばかりの写真は、手元の画像を使い、サーバーに読みに行きません。
+
+## 置き場の約束
+
+`server/store.js`（手元）と `server/aws-store.js`（AWS）は、`add`、`list`、`get`、`readImage` の4つだけを持ちます。記録は一度書いたら変わりません。更新と削除はありません。
+
+| DynamoDB の項目 | 形 |
+|---|---|
+| 数え上げ | `pk="counter"`、`sk=0`、`n`（最後の番号） |
+| 写真の記録 | `pk="photo"`、`sk`（番号）、`team`、`score`、`file`（`photos/<UUID>.jpg`）、`createdAt`、`topic`（あるときだけ） |
+
+- `add` の終わりに番号が決まります。`add` の前には番号がありません。
+- `toRecord` は決まった項目だけを取り出します。表に項目を足しても、ここに足さなければ画面に届きません。
+- 手元の記録は `data/photos.json` の配列で、画像は `data/photos/<番号>.jpg` です。JSON をそのまま読むので、新しい項目も返ります。書き込みは `serial` で1件ずつ行います。
+
+## Lambda の荷物
+
+`scripts/build-lambda.js` は `server/`、`config/`、`public/*.html`、`package.json`、`package-lock.json` を `.lambda-build/` に写し、`npm ci --omit=dev --ignore-scripts` をして、face-api を消します。`server/` に足したファイルは、そのまま入ります。画面の JS と CSS は入りません。
 
 ## 設定ファイルの読み方
 
@@ -51,11 +82,12 @@ data/              手元で動かしたときの写真と記録（Git には入
 |---|---|---|---|
 | `teams.json` | 撮影ページ、`config`、写真の受付、`qr` の要求のたび | 配列で、`id` が整数、`name` が文字 | 配列であること |
 | `glow.json` | `config` の要求のたび | `tiers` が配列であること。中の項目は見ない | 配列であること |
+| `topics.json` | `config` の要求のたび | 配列であること。40文字をこえるなど、使えないお題だけを外す | 配列でなければ、お題なし |
 
-- 読む処理は `server/app.js` の `loadTeams` と `loadGlow` で、共通の `readJson` を使います。起動のときには読みません。
-- 読めない、または形が違うと、その要求だけが 500 になります。`config` は1つのファイルが壊れても全体が 500 になり、撮影ページは点数を出すところまで進めません。
+- 読む処理は `server/app.js` の `loadTeams`、`loadGlow`、`loadTopics` で、共通の `readJson` を使います。起動のときには読みません。
+- `teams.json` か `glow.json` が読めない、または形が違うと、その要求だけが 500 になり、撮影ページは点数を出すところまで進めません。`topics.json` だけは、読めなくてもログに書いて空の一覧で続けます。
 - 手元では保存と再読み込みで反映されます。本番では配り直しが必要です。
-- `config/` はフォルダごと Lambda の荷物に入ります。モックは `build-mock.js` が2つのファイルを名前で読み、`mock-config.js` に埋め込みます。
+- `config/` はフォルダごと Lambda の荷物に入ります。モックは `build-mock.js` が3つのファイルを名前で読み、`mock-config.js` に埋め込みます。
 
 ## 光る処理
 
@@ -67,12 +99,12 @@ flowchart LR
   route --> pick["glow.js pickTier"]
   score["点数"] --> pick
   pick --> reveal["effects.js reveal"]
-  reveal --> count["数え上げ"]
+  reveal --> count["ひとけたずつの発表"]
   count --> glow["枠の光と段階の名前"]
-  count --> deco["ハートと星、花火"]
+  count --> deco["はじける星、ハートと星、花火"]
 ```
 
-文字での説明：段階の表はサーバーから画面に渡ります。`pickTier` が点数から段階を選びます。`reveal` が点数を数え上げ、止まった瞬間に `onReveal` を呼びます。画面はそこで枠に `glow-level-N` と `--glow-color` を付け、段階の名前を出します。同時に飾りが始まります。
+文字での説明：段階の表はサーバーから画面に渡ります。`pickTier` が点数から段階を選びます。`reveal` が点数をひとけたずつ発表し、決まった瞬間に `onReveal` を呼びます。画面はそこで枠に `glow-level-N` と `--glow-color` を付け、段階の名前を出します。同時に飾りが始まります。
 
 ### 段階
 
@@ -85,11 +117,11 @@ flowchart LR
 
 ### 今の演出の進み方
 
-- 写真は最初から見えています。点数が決まるまでは少し暗く（`glow-wait`）、段階の名前は空です。
-- 数え上げは 0 から始まり、撮影ページで 1.4秒、中央端末では最大 0.7秒です。止まると数字が一度はねます。
-- 光は出たまま続き、飾りは時間が来ると消えます。
-- 演出の前に「ため」を作る段はありません。`reveal` の時間は `countMs` と `decorationMs` で変えられます。
-- `reveal` は終わりを知らせません。終わりのあとに何かをするには、足す必要があります。
+- 写真は最初から見えています。点数が決まるまでは少し暗く（`glow-wait`）、段階の名前の場所に途中の一文（「なんてん かな？」など）が出ます。
+- 2つの数字が回り、発表の 55% のところで一の位が、最後に前の数字が止まります。決まるまで、回る数字から点数は分かりません。
+- 発表は撮影ページで 3.4秒、中央端末では大きく出す時間の4割（最大 2.6秒）です。
+- 決まった瞬間に、どの段階でも星が 0.9秒はじけます。光は出たまま続き、飾りは時間が来ると消えます。
+- `reveal` は、点数が決まると解決する Promise を返します。撮影ページは、これを待ってから履歴に足し、お題を変えます。
 
 ### 画面ごとの違い
 
@@ -97,19 +129,22 @@ flowchart LR
 |---|---|---|
 | 演出する枠 | 1つを使い回す（`#result-frame`） | 新着1枚ごとに、画面いっぱいの層を作って消す |
 | きっかけ | `showResult`。送信の前 | `showBig`。あとから届いた写真だけ |
-| 長さ | `effects.js` の初期値 | 待ちの枚数で 1.5〜4.5秒 |
-| 一覧 | なし | `renderItem`。光は動かさない（`glow-still`） |
-| 一覧の枚数 | — | 届いた全部。上限はない |
+| 長さ | `effects.js` の初期値 | 待ちの枚数で 6.5、5、3、1.5秒（0枚、1〜2枚、3〜9枚、10枚以上） |
+| お題 | 札に、いまのお題を出す | 大きな表示と一覧に「おだい：…」を出す |
+| 一覧 | 履歴。自分のチームだけ | `renderItem`。光は動かさない（`glow-still`） |
+| 一覧の枚数 | 6枚ずつ | 届いた全部。上限はない |
 
 ### 変えるときに知っておくこと
 
 - `effects.js` は両方の画面で共通です。`DECORATIONS` を変えると中央端末も変わります。`COUNT_MS` の初期値は、`countMs` を渡さない撮影ページだけに効きます。
-- `test/effects.test.js` は、数え上げが2秒以内に終わること、飾りが5秒以内であること、点数の境目ごとの飾りの種類を確かめます。
+- `test/effects.test.js` は、一の位が先に止まること、点数が4秒以内に決まること、飾りが5秒以内であること、点数の境目ごとの飾りの種類を確かめます。
 - 花火の間隔は 0.4秒で、1秒に3回をこえないように決めています。
-- 「動きを減らす」設定では、数え上げも飾りも出しません。新しい動きも、CSS と JS の両方で同じ扱いにします。
+- 「動きを減らす」設定では、数字の回転も飾りも出しません。新しい動きも、CSS と JS の両方で同じ扱いにします。
 - 重なりは、夜空が -1、ハートと星が 5、撮影ページの点数・メッセージ・ボタンが 6、中央端末の大きな表示が 40 です。`position: relative` のない要素は、ハートと星の後ろになります。
 - 夜空の間は `body` に `is-night` が付き、文字が白くなります。明るい背景の部品を足すときは、`.message` のように文字の色を決めます。
 - `.photo-frame` は `line-height: 0` です。`::before` は level 3 の虹色の枠が使い、`::after` は空いています。
+- 押して広げた履歴の写真の重なりは 50 です。お題の札と撮影ボタン（`.actions`）は画面の下に残ります（`position: sticky`）。
+- 結果の写真の高さは画面の 36% までです。お題の札とボタンと一緒に収めるための値で、結果の下に文を足すと場所が足りなくなることがあります。
 - `applyGlow` は同じ段階が続いても動きを始めからにします。
 - `renderItem`、`photoUrl`、`teamName`、`tierOf` は `board.js` の中だけの関数で、ほかの画面からは使えません。`board.js` は読み込むだけで問い合わせを始めます。
 
@@ -117,9 +152,9 @@ flowchart LR
 
 `scripts/build-mock.js` は `public/` の HTML、CSS、JS を写し、次の3つで本物の API から切り離します。
 
-- `JS_PATCHES`：`team.js`、`board.js`、`qr.js` の決まった行を置きかえます。元の文字が見つからないと止まります。
+- `JS_PATCHES`：`team.js`、`board.js`、`qr.js` の決まった行を置きかえます（画像の場所は `team.js` と `board.js` の両方）。元の文字が見つからないと止まります。
 - HTML に `mock-config.js` と `mock-api.js` を足し、本物の JS より先に読みます。
-- `config/` の2つのファイルと QR を `mock-config.js` に埋め込みます。
+- `config/` の3つのファイルと QR を `mock-config.js` に埋め込みます。
 
 API の答え方の違いは [api-documentation.md](api-documentation.md) の「モックの API」にあります。
 
@@ -128,9 +163,12 @@ API の答え方の違いは [api-documentation.md](api-documentation.md) の「
 | 変えること | 一緒に見る場所 |
 |---|---|
 | `public/js/` にファイルを足す | `build-mock.js` の写すファイルの一覧（名前の決め打ち）。本番は `public/js` 全体を写すので不要 |
-| `team.js`、`board.js` の URL や画像の場所の行 | `build-mock.js` の `JS_PATCHES`。画像の場所を `team.js` や新しいファイルに書くなら、置きかえも足す |
+| `team.js`、`board.js` の URL や画像の場所の行 | `build-mock.js` の `JS_PATCHES`。画像の場所を新しいファイルに書くなら、置きかえも足す |
 | `config` の返す中身 | `server/app.js`、`team.js` と `board.js` の `loadConfig`、`build-mock.js` の埋め込み、`mock-api.js` の `config`、`test/app.test.js` |
-| 写真の記録の項目 | `server/app.js` の受付、`store.js` の `add`、`aws-store.js` の `add`・`claimNumber`・`toRecord`、`mock-api.js`、`test/aws-store.test.js`（項目の完全な一致を確かめている）。前の記録には新しい項目がない |
+| 写真の記録の項目 | `server/app.js` の受付、`store.js` の `add`、`aws-store.js` の `add`・`claimNumber`・`toRecord`、`mock-api.js`、`test/aws-store.test.js` と `test/store.test.js`（項目の完全な一致を確かめている）。画面は `board.js` と `history.js`。前の記録には新しい項目がない |
+| 記録を書きかえる処理（今はない） | 2つの置き場、`test/helpers/aws-mocks.js`（知らないコマンドはエラーになり、`UpdateCommand` を受け付けない）、変わったことを画面に伝える方法 |
+| Lambda から新しい AWS のサービスを呼ぶ | `package.json` と `package-lock.json`、`server/lambda.js` の `createHandler`（クライアントを引数で受ける）、`infra/lib/app-stack.js` の権限と環境変数、`test/helpers/aws-mocks.js`、`test/lambda.test.js`、`infra/test/stacks.test.js` |
+| Lambda の環境変数、メモリ、時間の上限 | `infra/lib/app-stack.js` と `infra/test/stacks.test.js`。環境変数は名前の一覧が完全に一致すること、時間は Lambda も API Gateway も 15秒であることを確かめている |
 | 一覧の絞りこみ | `server/app.js`、2つの置き場、`mock-api.js`、`test/helpers/aws-mocks.js`（決まった問い合わせの形だけを受け付け、`FilterExpression` は効かない） |
 | `public/css/` にファイルを足す | HTML の読み込み。モックと本番はフォルダごと写す |
 | 画像や音など、新しいフォルダを足す | `server/app.js` の配る場所、`deploy-aws.yml` の `aws s3 sync`、`build-mock.js` |

@@ -41,13 +41,13 @@ function httpEvent(method, rawPath, { body, rawQueryString = '' } = {}) {
   };
 }
 
-function setup({ key = TEST_KEY } = {}) {
+function setup({ key = TEST_KEY, env = {}, bedrock } = {}) {
   const ssm = createMockSsm({ parameters: { [ENV.EVENT_KEY_PARAM]: key } });
   const ddb = createMockDynamo();
   const s3 = createMockS3();
   const logs = [];
   const logger = { error: (...args) => logs.push(args.join(' ')), log: () => {}, info: () => {}, warn: () => {} };
-  const handler = createHandler({ ssm, ddb, s3, env: ENV, logger });
+  const handler = createHandler({ ssm, ddb, s3, bedrock, env: { ...ENV, ...env }, logger });
   return { ssm, ddb, s3, logs, handler };
 }
 
@@ -155,6 +155,39 @@ test('NFR2.1: 写真の取得は isBase64Encoded: true で返り、戻したバ�
   assert.equal(res.headers['content-type'], 'image/jpeg');
   assert.equal(res.headers['cache-control'], 'private, no-store');
   assert.deepEqual(Buffer.from(res.body, 'base64'), JPEG);
+});
+
+test('NFR6, NFR1: モデルの名前があるときだけ Bedrock を呼ぶ。空なら呼ばず、クライアントがなくても起動は止まらない', async () => {
+  const modelId = 'jp.anthropic.claude-haiku-5-5';
+  const makeBedrock = () => {
+    const calls = [];
+    return {
+      calls,
+      send: async (command) => {
+        calls.push(command.input.modelId);
+        return {
+          stopReason: 'end_turn',
+          output: { message: { content: [{ text: '{"comment":"きまったー！","topicClear":false}' }] } },
+          usage: { inputTokens: 1, outputTokens: 1 },
+        };
+      },
+    };
+  };
+  const cases = [
+    { env: { COMMENT_MODEL_ID: modelId }, bedrock: makeBedrock(), comment: 'きまったー！', called: [modelId], errors: 0 },
+    { env: { COMMENT_MODEL_ID: '' }, bedrock: makeBedrock(), comment: undefined, called: [], errors: 0 },
+    { env: { COMMENT_MODEL_ID: modelId }, bedrock: undefined, comment: undefined, called: [], errors: 1 },
+  ];
+  const image = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+  for (const { env, bedrock, comment, called, errors } of cases) {
+    const { handler, logs } = setup({ env, bedrock });
+    await handler(httpEvent('POST', `/api/e/${TEST_KEY}/photos`, { body: { team: 1, score: 50, image } }));
+    const res = await handler(httpEvent('POST', `/api/e/${TEST_KEY}/photos/1/comment`));
+    assert.equal(res.statusCode, 200);
+    assert.equal(JSON.parse(res.body).photo.comment, comment);
+    assert.deepEqual(bedrock?.calls ?? [], called);
+    assert.equal(logs.length, errors);
+  }
 });
 
 test('NFR4.3, NFR4.4: SSM の鍵が短い・使えない文字を含むときは起動を失敗にし（500）、鍵の値をログにも返事にも出さない', async () => {

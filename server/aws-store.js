@@ -4,18 +4,21 @@
 //   list({ after })                     -> Promise<record[]>  番号の小さい順
 //   get(id)                             -> Promise<record | null>
 //   readImage(record)                   -> Promise<Buffer>
-// 記録: { id, team, score, file, createdAt, topic? }（file は S3 のキー photos/<UUID>.jpg。
-//       topic はお題があるときだけ）
+//   claimComment(id)                    -> Promise<boolean>  ひとことを AI に頼む印を付けられたら true
+//   setComment(id, { comment, topicClear }) -> Promise<record>
+// 記録: { id, team, score, file, createdAt, topic?, comment?, topicClear? }（file は S3 のキー photos/<UUID>.jpg。
+//       topic はお題があるとき、comment はひとことができたとき、topicClear はお題ができていたときだけ）
 //
 // Lambda は複数が同時に動くので、番号はメモリに持たず DynamoDB の1つの項目でだけ数える。
 // 表の項目:
 //   番号の数え上げ: pk="counter", sk=0, n=最後に使った番号
-//   写真の記録:     pk="photo",   sk=番号, team, score, file, createdAt, topic（あるときだけ）
+//   写真の記録:     pk="photo",   sk=番号, team, score, file, createdAt, topic（あるときだけ）,
+//                   comment, topicClear（ひとことができたあと）, commentRequestedAt（AI に頼んだ印。外には返さない）
 // 数え上げと記録を1つのトランザクションで書くので、番号 N の記録が見えるときは、
 // N より小さい番号の記録もすべて見える（after での取りこぼしが起きない）。
 import { randomUUID } from 'node:crypto';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 const COUNTER_KEY = { pk: 'counter', sk: 0 };
 const PHOTO_PK = 'photo';
@@ -36,8 +39,18 @@ const defaultBackoff = () => 10 + Math.random() * 40;
 // お題がない記録には、topic の項目を作らない
 const topicOf = ({ topic }) => (topic ? { topic } : {});
 
+// 外に返す記録。AI に頼んだ印（commentRequestedAt）は入れない
 function toRecord(item) {
-  return { id: item.sk, team: item.team, score: item.score, file: item.file, createdAt: item.createdAt, ...topicOf(item) };
+  return {
+    id: item.sk,
+    team: item.team,
+    score: item.score,
+    file: item.file,
+    createdAt: item.createdAt,
+    ...topicOf(item),
+    ...(item.comment ? { comment: item.comment } : {}),
+    ...(item.topicClear ? { topicClear: true } : {}),
+  };
 }
 
 export function createAwsStore({
@@ -172,5 +185,38 @@ export function createAwsStore({
     return Buffer.from(await out.Body.transformToByteArray());
   }
 
-  return { add, list, get, readImage };
+  // ひとことを AI に頼む印を付ける。もう頼んでいる・記録がないときは false。
+  // 条件つきの書きかえなので、同時に頼まれても true になるのは1つだけ（FR1.3）
+  async function claimComment(id) {
+    try {
+      await ddb.send(new UpdateCommand({
+        TableName: table,
+        Key: { pk: PHOTO_PK, sk: id },
+        UpdateExpression: 'SET commentRequestedAt = :now',
+        ConditionExpression: 'attribute_exists(pk) AND attribute_not_exists(commentRequestedAt)',
+        ExpressionAttributeValues: { ':now': now().toISOString() },
+      }));
+      return true;
+    } catch (err) {
+      if (err?.name === 'ConditionalCheckFailedException') return false;
+      throw err;
+    }
+  }
+
+  // ひとことを記録に足す。topicClear は真のときだけ項目を作る。記録がなければエラー（FR1.2、FR2）
+  async function setComment(id, { comment, topicClear }) {
+    const out = await ddb.send(new UpdateCommand({
+      TableName: table,
+      Key: { pk: PHOTO_PK, sk: id },
+      // comment は DynamoDB の予約語なので、別名で書く
+      UpdateExpression: `SET #comment = :comment${topicClear ? ', topicClear = :clear' : ''}`,
+      ConditionExpression: 'attribute_exists(pk)',
+      ExpressionAttributeNames: { '#comment': 'comment' },
+      ExpressionAttributeValues: { ':comment': comment, ...(topicClear ? { ':clear': true } : {}) },
+      ReturnValues: 'ALL_NEW',
+    }));
+    return toRecord(out.Attributes);
+  }
+
+  return { add, list, get, readImage, claimComment, setComment };
 }

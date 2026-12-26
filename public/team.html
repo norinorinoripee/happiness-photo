@@ -24,6 +24,11 @@
         しあわせど <span id="result-score" data-testid="result-score" class="score">--</span> てん
       </p>
       <p class="tier-label" id="result-tier"></p>
+      <!-- AI のひとこと。点数の発表のあと、できたときだけ出す -->
+      <div id="result-comment" data-testid="result-comment" class="photo-comment" hidden aria-live="polite">
+        <p id="result-comment-clear" class="photo-comment-clear"></p>
+        <p id="result-comment-text" class="photo-comment-text"></p>
+      </div>
     </section>
 
     <p id="message" data-testid="message" class="message" role="status" aria-live="polite">じゅんび ちゅう…</p>

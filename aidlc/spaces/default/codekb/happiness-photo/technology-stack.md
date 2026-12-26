@@ -22,6 +22,7 @@
 | @codegenie/serverless-express | 4.17.1 | Express と Lambda のつなぎ |
 | @aws-sdk/client-s3、client-dynamodb | 3.1194.0 | S3 と DynamoDB |
 | @aws-sdk/client-ssm、lib-dynamodb | 3.1194.0 | SSM、DynamoDB の書類の形 |
+| @aws-sdk/client-bedrock-runtime | なし | まだ入っていない |
 | aws-cdk-lib | 2.279.0 | AWS の構成 |
 | aws-cdk | 2.1151.0 | CDK のコマンド |
 | constructs | 10.8.1 | CDK の土台 |
@@ -30,7 +31,7 @@
 
 - 撮影は、`capture="environment"` を付けたファイル選択でカメラを開きます。
 - 画像の縮小は Canvas で行います。
-- 光は CSS（`box-shadow`、`conic-gradient`、`@property`、`@keyframes`）、ハートと星と花火は Canvas と `requestAnimationFrame` で描きます。アニメーションのライブラリも、音もありません。
+- 光は CSS（`box-shadow`、`conic-gradient`、`@property`、`@keyframes`）、はじける星、ハートと星、花火は Canvas と `requestAnimationFrame` で描きます。アニメーションのライブラリも、音もありません。
 - 端末の「動きを減らす」設定（`prefers-reduced-motion`）を CSS と JS の両方で見ます。
 - 撮影ページと中央端末は、ブラウザに何も保存しません。
 - モックは IndexedDB を使います。

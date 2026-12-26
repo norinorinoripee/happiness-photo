@@ -166,6 +166,35 @@ test('DynamoDB が条件以外の理由で失敗したら、やり直さずに�
   assert.equal(s3.calls.filter((c) => c.constructor.name === 'PutObjectCommand').length, 1);
 });
 
+test('FR1.2, FR1.3: 2つの置き場が同時に頼んでも、ひとことを頼めるのは1つだけ。ひとことは一覧と取得に出て、頼んだ印は出ない', async () => {
+  const s3 = createMockS3();
+  const ddb = createMockDynamo();
+  const a = setup({ s3, ddb }).store;
+  const b = setup({ s3, ddb }).store;
+  const saved = await a.add({ team: 1, score: 82, image: JPEG, topic: 'ばんざい！' });
+  const other = await a.add({ team: 2, score: 50, image: JPEG });
+
+  assert.deepEqual((await Promise.all([a.claimComment(1), b.claimComment(1), a.claimComment(1)])).sort(), [false, false, true]);
+  assert.ok(ddb.items.get('photo#1').commentRequestedAt);
+  assert.deepEqual(await a.get(1), saved);
+
+  const updated = await a.setComment(1, { comment: 'きまったー！', topicClear: true });
+  assert.deepEqual(updated, { ...saved, comment: 'きまったー！', topicClear: true });
+  await a.setComment(2, { comment: 'いいかおー！', topicClear: false });
+  assert.deepEqual(await b.list(), [updated, { ...other, comment: 'いいかおー！' }]);
+  assert.ok(!('topicClear' in ddb.items.get('photo#2')));
+});
+
+test('ひとこと: 記録がなければ頼めず、足すとエラーになる（記録を作らない）。条件以外の失敗は投げる', async () => {
+  const { store, ddb } = setup();
+  assert.equal(await store.claimComment(9), false);
+  await assert.rejects(store.setComment(9, { comment: 'x' }), { name: 'ConditionalCheckFailedException' });
+  assert.equal(ddb.items.size, 0);
+
+  ddb.failNext(1, () => awsError('ThrottlingException', 'slow down'));
+  await assert.rejects(store.claimComment(9), { name: 'ThrottlingException' });
+});
+
 test('NFR2.5: 一覧の問い合わせがページに分かれても、続きを読んで全部返す', async () => {
   const ddb = createMockDynamo({ pageSize: 2 });
   const { store } = setup({ ddb });

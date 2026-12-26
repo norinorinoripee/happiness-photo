@@ -28,7 +28,9 @@ export class DataStack extends Stack {
 
     // 記録と番号の表：pk（文字列）と sk（数値）。
     //   番号の数え上げ: pk="counter", sk=0, n=最後に使った番号
-    //   写真の記録:     pk="photo",   sk=番号, team, score, file, createdAt
+    //   写真の記録:     pk="photo",   sk=番号, team, score, file, createdAt,
+    //                   topic（お題があるとき）, comment と topicClear（ひとことができたとき。topicClear は真のときだけ）,
+    //                   commentRequestedAt（ひとことを AI に頼んだ印）
     this.table = new dynamodb.Table(this, 'PhotosTable', {
       partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'sk', type: dynamodb.AttributeType.NUMBER },

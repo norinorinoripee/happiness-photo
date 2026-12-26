@@ -67,7 +67,8 @@ async function main() {
 
   await cp(path.join(ROOT, 'public', 'css'), path.join(OUT, 'static', 'css'), { recursive: true });
   const jsFiles = [
-    'glow.js', 'scoring.js', 'effects.js', 'board-feed.js', 'topics.js', 'history.js', 'team.js', 'board.js', 'qr.js',
+    'glow.js', 'scoring.js', 'effects.js', 'board-feed.js', 'comments.js', 'topics.js', 'history.js',
+    'team.js', 'board.js', 'qr.js',
   ];
   for (const file of jsFiles) {
     let js = await readFile(path.join(ROOT, 'public', 'js', file), 'utf8');
