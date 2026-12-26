@@ -16,6 +16,7 @@ flowchart TD
   board --> feed["board-feed.js"]
   team --> comments["comments.js"]
   board --> comments
+  team --> outbox["outbox.js"]
   history --> comments
   comments --> feed
   index["server/index.js"] --> app["server/app.js"]
@@ -32,7 +33,7 @@ flowchart TD
   appstack --> conf
 ```
 
-文字での説明：撮影ページは光り方、演出、点数、お題、履歴、ひとことの部品を、中央端末は光り方、演出、写真の順番、ひとことの部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
+文字での説明：撮影ページは光り方、演出、点数、お題、履歴、ひとこと、送れなかった写真の列の部品を、中央端末は光り方、演出、写真の順番、ひとことの部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
 
 ## import ではないつながり
 
@@ -43,7 +44,7 @@ flowchart TD
 | `effects.js` | `glow.css` のクラスの名前 `digit-box`、`is-set`、`is-counting`、`is-revealed`、`effect-canvas`、`effect-front`、`effect-night`、`is-night` |
 | `effects.js` | `app.css` の `is-caption`（発表の途中の一文） |
 | `team.js` | `team.html` の要素の id。お題、履歴、ひとことの要素だけは、なくても動く |
-| `build-mock.js` | `public/js/` のファイルの名前と、特定の行の文字 |
+| `build-mock.js` | `public/js/` のファイルの名前と特定の行の文字。3つの HTML の名前と、その中の決まった文字 |
 | `infra/lib/app-stack.js` | `build-lambda.js` が作る `.lambda-build/` |
 | `comments.js` を使う画面 | `app.css` のクラスの名前 `<先頭>-comment`、`<先頭>-clear`（先頭は `history`、`board`、`board-show`）と `has-comment`、`with-comment` |
 | `deploy-aws.yml` | App スタックの出力 `AssetsBucketName`、`DistributionId` |
