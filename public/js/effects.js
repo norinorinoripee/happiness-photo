@@ -430,7 +430,7 @@ export function createEffects() {
       scoreEl.classList.add('is-counting');
       attempt('途中の一文の用意', () => captionEl && captionEl.classList.add('is-caption'));
       say('なんてん かな？');
-      const showDigits = createDigitBoxes(scoreEl, () => say(`□${score % 10}てん！ まえの かずは…？`));
+      const showDigits = createDigitBoxes(scoreEl, () => say(`？${score % 10}てん！ まえの かずは…？`));
       showDigits(digitsAt(score, 0, countMs));
       const startedAt = performance.now();
       const tick = () => {

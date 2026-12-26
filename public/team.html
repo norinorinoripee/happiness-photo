@@ -31,9 +31,9 @@
       </div>
     </section>
 
-    <p id="message" data-testid="message" class="message" role="status" aria-live="polite">じゅんび ちゅう…</p>
-
     <div class="actions">
+      <!-- お知らせ。ボタンと一緒に画面の下に残し、結果を見ている間も隠れないようにする -->
+      <p id="message" data-testid="message" class="message" role="status" aria-live="polite">じゅんび ちゅう…</p>
       <!-- お題がないとき（古い JS が残っているときも）は、札ごと出さない -->
       <div class="topic-card" id="topic-card" hidden>
         <div class="topic-head">
@@ -43,7 +43,7 @@
         <p class="topic-text" id="topic" data-testid="topic" aria-live="polite"></p>
       </div>
       <button type="button" id="capture-button" data-testid="capture-button" class="big-button" disabled>📷 しゃしんを とる</button>
-      <button type="button" id="retry-send-button" data-testid="retry-send-button" class="big-button secondary" hidden>もう一度 おくる</button>
+      <button type="button" id="retry-send-button" data-testid="retry-send-button" class="big-button secondary" hidden>もういちど おくる</button>
       <button type="button" id="reload-button" class="big-button secondary" hidden>ページを よみこみなおす</button>
     </div>
     <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>

@@ -1,0 +1,61 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1",
+    "FR1.1",
+    "FR2",
+    "FR3",
+    "FR4",
+    "FR5",
+    "FR6",
+    "NFR1",
+    "NFR2"
+  ],
+  "coverage": [
+    {
+      "id": "FR1",
+      "status": "OK",
+      "target": "public/css/app.css"
+    },
+    {
+      "id": "FR1.1",
+      "status": "OK",
+      "target": "public/css/app.css"
+    },
+    {
+      "id": "FR2",
+      "status": "OK",
+      "target": "public/js/outbox.js"
+    },
+    {
+      "id": "FR3",
+      "status": "OK",
+      "target": "public/js/team.js"
+    },
+    {
+      "id": "FR4",
+      "status": "OK",
+      "target": "public/js/team.js"
+    },
+    {
+      "id": "FR5",
+      "status": "OK",
+      "target": "public/js/effects.js"
+    },
+    {
+      "id": "FR6",
+      "status": "OK",
+      "target": "public/css/app.css"
+    },
+    {
+      "id": "NFR1",
+      "status": "OK",
+      "target": "test/build-mock.test.js"
+    },
+    {
+      "id": "NFR2",
+      "status": "OK",
+      "target": "public/team.html"
+    }
+  ]
+}

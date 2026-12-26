@@ -140,7 +140,7 @@ test('FR2, FR2.1: 発表の間は箱に数字、途中の一文を出し、最�
     assert.ok(ones.writes >= 5 && ones.writes <= 11, `一の位を書いた回数 ${ones.writes}`);
     assert.equal(ones.textContent, String(score % 10));
     assert.ok(ones.classes.has('is-set') && !lead.classes.has('is-set'));
-    assert.equal(captionEl.textContent, `□${score % 10}てん！ まえの かずは…？`);
+    assert.equal(captionEl.textContent, `？${score % 10}てん！ まえの かずは…？`);
     assert.equal(revealed, 0);
 
     browser.tick(500);
