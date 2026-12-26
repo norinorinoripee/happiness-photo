@@ -9,6 +9,7 @@ import { createEffects, prefersReducedMotion } from './effects.js';
 import { createTopicPicker } from './topics.js';
 import { createHistory } from './history.js';
 import { commentParts } from './comments.js';
+import { createOutbox } from './outbox.js';
 
 const MAX_SIDE = 1280;
 const JPEG_QUALITY = 0.85;
@@ -49,12 +50,12 @@ const el = {
 let config = null; // { teams, tiers, topics, comments }
 let faceapi = null;
 let modelPromise = null;
-let pending = null; // まだ送れていない写真 { payload: { team, score, image, topic? }, revealed }
+const outbox = createOutbox((shot) => send(shot.payload)); // まだ送れていない写真 { payload: { team, score, image, topic? }, revealed }
 let busy = false;
 let topicPicker = null; // 設定を読むまでは null
 let shotTopic = ''; // 撮影ボタンを押したときに出ていたお題
 let revealing = Promise.resolve(); // いちばん新しい点数の発表が終わると解決する
-let shownShot = null; // 結果の場所に出ている写真（pending と同じもの）。次の写真を選んだら null
+let shownShot = null; // 結果の場所に出ている写真（outbox に入れたもの）。次の写真を選んだら null
 let history = null;
 const effects = createEffects();
 
@@ -162,6 +163,8 @@ function showComment(photo) {
   el.result.classList.add('has-comment');
   el.commentClear.textContent = clear;
   el.commentText.textContent = text;
+  // 送れた知らせは役目を終えたので、ひとことに場所をゆずる。送れていない知らせは残す
+  if (el.message.dataset.kind === 'success') say('');
 }
 
 // 送り終えた写真のひとことをサーバーに頼み、できたら出す。待っている間も次の写真を撮れる。
@@ -330,21 +333,17 @@ async function send(payload) {
 }
 
 async function trySend() {
-  if (!pending) return;
+  if (outbox.size === 0) return;
   setBusy(true);
   say('おばあちゃんの がめんに おくっているよ…');
   try {
-    const shot = pending;
-    const result = await send(shot.payload);
-    pending = null;
-    el.retrySend.hidden = true;
-    say('おくったよ！ つぎの しゃしんも とってね。', 'success');
-    const shotFinished = finishShot(shot, result?.photo);
-    askComment(shot, result?.photo, shotFinished);
-  } catch (err) {
-    console.error('送信に失敗:', err);
-    el.retrySend.hidden = false;
-    say('おくれなかったよ。「もう一度 おくる」を おしてね。', 'error');
+    const left = await outbox.flush({
+      onSent: (shot, result) => askComment(shot, result?.photo, finishShot(shot, result?.photo)),
+      onError: (err) => console.error('送信に失敗:', err),
+    });
+    el.retrySend.hidden = left === 0;
+    if (left === 0) say('おくったよ！ つぎも とってね。', 'success');
+    else say(`${left > 1 ? `${left}まい ` : ''}おくれなかったよ。「もういちど おくる」を おしてね。`, 'error');
   } finally {
     setBusy(false);
   }
@@ -376,18 +375,18 @@ async function handleFile(file, topic) {
     const score = happinessScore(faces);
     if (score === null) {
       hideResult();
-      say('顔が見つからなかったよ。もう一回撮ってね', 'warn');
+      say('かおが みつからなかったよ。もういちど とってね。', 'warn');
       return;
     }
     const image = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
     revealing = showResult(image, score);
-    // 前に送れなかった写真は、新しい写真に置きかえる
-    pending = { payload: { team, score, image, ...(topic ? { topic } : {}) }, revealed: revealing };
-    shownShot = pending;
-    el.retrySend.hidden = true;
+    // 前に送れなかった写真も残し、一緒に送り直す
+    shownShot = { payload: { team, score, image, ...(topic ? { topic } : {}) }, revealed: revealing };
+    outbox.add(shownShot);
   } catch (err) {
     console.error('撮影の処理に失敗:', err);
-    say('うまく いかなかったよ。もう一回 とってね。', 'error');
+    hideResult(); // 前の写真の点数を、今の写真の点数と思わせない
+    say('うまく いかなかったよ。もういちど とってね。', 'error');
     return;
   } finally {
     setBusy(false);
@@ -425,7 +424,7 @@ async function start() {
     await loadConfig();
   } catch (err) {
     console.error('設定の読み込みに失敗:', err);
-    say('つながらなかったよ。しゃしんを とると もう一度 ためすよ。', 'error');
+    say('つながらなかったよ。しゃしんを とると もういちど ためすよ。', 'error');
     el.capture.disabled = false;
     safely('履歴の読み込み', loadHistory); // 読めないことを出し、次に送れたときに取り直す
     return;
