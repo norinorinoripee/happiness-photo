@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile, readFile, cp, readdir } from 'node:fs/pr
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
 import { createApp, MAX_IMAGE_BYTES } from '../server/app.js';
 import { createAwsStore } from '../server/aws-store.js';
 import { CommentError } from '../server/commenter.js';
@@ -84,8 +85,9 @@ test('FR1.1, FR4: 正しい鍵とチームで写真を送ると保存され、�
   assert.equal(board.status, 200);
   const qr = await (await fetch(`${base}/api/e/${KEY}/qr`)).json();
   assert.equal(qr.items.length, 4);
-  assert.match(qr.items[0].url, new RegExp(`/e/${KEY}/team/1$`));
-  assert.match(qr.items[0].qr, /^data:image\/png;base64,/);
+  assert.match(qr.items[0].url, new RegExp(`/e/${KEY}/team/1\\?openExternalBrowser=1$`));
+  // QR の中身も、同じ URL
+  assert.equal(qr.items[0].qr, await QRCode.toDataURL(qr.items[0].url, { margin: 1, width: 320 }));
 });
 
 test('NFR4: 鍵が違うと、ページも API も 404 になる', async (t) => {
@@ -263,9 +265,9 @@ test('NFR2.1: 4MB を 1 バイトでも超える画像は 400 と「4MB まで�
 test('FR3: publicBaseUrl があるときは、QR と中央端末の URL をそれで作る（受け取った Host は使わない）', async (t) => {
   const { base } = await startServer(t, { publicBaseUrl: 'https://photo.example.test/' });
   const qr = await (await fetch(`${base}/api/e/${KEY}/qr`, { headers: { 'X-Forwarded-Host': 'abc.execute-api.example' } })).json();
-  assert.equal(qr.items[0].url, `https://photo.example.test/e/${KEY}/team/1`);
-  assert.equal(qr.items[3].url, `https://photo.example.test/e/${KEY}/team/4`);
-  assert.equal(qr.boardUrl, `https://photo.example.test/e/${KEY}/board`);
+  assert.equal(qr.items[0].url, `https://photo.example.test/e/${KEY}/team/1?openExternalBrowser=1`);
+  assert.equal(qr.items[3].url, `https://photo.example.test/e/${KEY}/team/4?openExternalBrowser=1`);
+  assert.equal(qr.boardUrl, `https://photo.example.test/e/${KEY}/board?openExternalBrowser=1`);
 
   await assert.rejects(createApp({ eventKey: KEY, dataDir: path.join(os.tmpdir(), 'unused'), publicBaseUrl: 'ftp://x' }), /http か https/);
   await assert.rejects(createApp({ eventKey: KEY, dataDir: path.join(os.tmpdir(), 'unused'), publicBaseUrl: 'not a url' }), /URL の形/);
@@ -275,8 +277,8 @@ test('FR3: publicBaseUrl があるときは、QR と中央端末の URL をそ�
 test('FR3: publicBaseUrl がないときは、1周目どおり受け取った Host で URL を作る', async (t) => {
   const { base } = await startServer(t);
   const qr = await (await fetch(`${base}/api/e/${KEY}/qr`)).json();
-  assert.equal(qr.items[0].url, `${base}/e/${KEY}/team/1`);
-  assert.equal(qr.boardUrl, `${base}/e/${KEY}/board`);
+  assert.equal(qr.items[0].url, `${base}/e/${KEY}/team/1?openExternalBrowser=1`);
+  assert.equal(qr.boardUrl, `${base}/e/${KEY}/board?openExternalBrowser=1`);
 });
 
 test('NFR4.6: 写真の返事は Cache-Control: private, no-store。ページと API は no-store のまま', async (t) => {
@@ -454,7 +456,7 @@ function callAdmin(base, route, { body, key = ADMIN_KEY, method = 'POST' } = {})
 }
 
 const listSessions = async (base) => (await (await callAdmin(base, 'sessions', { method: 'GET' })).json()).sessions;
-const keyOf = (session) => session.qrUrl.match(/\/e\/([^/]+)\/qr$/)[1];
+const keyOf = (session) => session.qrUrl.match(/\/e\/([^/]+)\/qr\?openExternalBrowser=1$/)[1];
 
 async function makeSession(base, name) {
   const res = await callAdmin(base, 'sessions', { body: { name } });
@@ -497,8 +499,8 @@ test('FR2: 名前を付けて作ると、別々の URL で一覧に出る。乱�
   const ane = await makeSession(base, ' 姉テスト ');
   const shogatsu = await makeSession(base, 'お正月');
   assert.notEqual(ane.key, shogatsu.key);
-  assert.equal(ane.qrUrl, `https://photo.example.test/e/${ane.key}/qr`);
-  assert.equal(ane.boardUrl, `https://photo.example.test/e/${ane.key}/board`);
+  assert.equal(ane.qrUrl, `https://photo.example.test/e/${ane.key}/qr?openExternalBrowser=1`);
+  assert.equal(ane.boardUrl, `https://photo.example.test/e/${ane.key}/board?openExternalBrowser=1`);
 
   const res = await callAdmin(base, 'sessions', { method: 'GET' });
   assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -646,4 +648,12 @@ test('NFR1: % の書きまちがい・桁の大きい番号・形の違う鍵は
     }
   }
   assert.deepEqual(lines, []);
+});
+
+test('カメラ FR1.1: 普通のブラウザで開く印が付いた URL でも、3つのページが開く。鍵が違えば 404 のまま', async (t) => {
+  const { base } = await startServer(t);
+  for (const page of ['team/1', 'board', 'qr']) {
+    assert.equal((await fetch(`${base}/e/${KEY}/${page}?openExternalBrowser=1`)).status, 200, page);
+    assert.equal((await fetch(`${base}/e/wrong-key-0123456789/${page}?openExternalBrowser=1`)).status, 404, page);
+  }
 });
