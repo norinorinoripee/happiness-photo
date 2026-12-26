@@ -98,7 +98,7 @@ App スタックは、Cert と Data のスタックに依存します。証明�
 | 入口 | `server/lambda.handler` |
 | 環境変数 | `EVENT_KEY_PARAM`、`PUBLIC_BASE_URL`、`PHOTOS_BUCKET`、`TABLE_NAME`、`COMMENT_MODEL_ID` の5つだけ |
 | S3 の権限 | 写真のバケットの `photos/*` に `GetObject`、`PutObject`、`DeleteObject` |
-| DynamoDB の権限 | 記録の表に `grantReadWriteData`。`UpdateItem` も入り、ひとことを足すのに使う |
+| DynamoDB の権限 | 記録の表に `grantReadWriteData`。中身は `GetItem`、`BatchGetItem`、`Query`、`Scan`、`ConditionCheckItem`、`PutItem`、`UpdateItem`、`DeleteItem`、`BatchWriteItem`、`DescribeTable` など。表の中のキーでは絞っていないので、**同じ表に新しい種類の項目を足しても、権限は変えなくてよい** |
 | SSM の権限 | 鍵のパラメータ1つに `GetParameter` |
 | Bedrock の権限 | `bedrock:InvokeModel` だけ。対象は、設定した推論プロファイル1つと、それを通したときの東京・大阪のモデル。モデルの名前が空なら権限も付かない |
 
@@ -112,7 +112,7 @@ App スタックは、Cert と Data のスタックに依存します。証明�
 - 画像：スマホで長い辺 1280px に縮めた JPEG → JSON の中の base64 → Lambda → S3 の `photos/<UUID>.jpg`
 - 記録：DynamoDB の1つの表に、`pk="photo"`、`sk=番号` で `team`、`score`、`file`、`createdAt` を置きます。お題があるときだけ `topic` も置きます。空の項目は作りません
 - ひとこと：同じ記録に、AI に頼んだ印 `commentRequestedAt`、できたら `comment`、お題ができていたら `topicClear` を足します。印は画面に返しません
-- 番号：`pk="counter"`、`sk=0` の `n` で数えます。数え上げと記録は1つのトランザクションです
+- 番号：`pk="counter"`、`sk=0` の `n` で数えます。数え上げと記録は1つのトランザクションです。数え上げは毎回 `Put` で項目ごと置きかえます
 - 設定：`config/` は Lambda の荷物に入り、必要な要求のたびに読みます。本番で変えるには配り直しが必要です
 - 光り方の段階は保存しません。画面が点数から毎回選びます
 
@@ -121,12 +121,13 @@ App スタックは、Cert と Data のスタックに依存します。証明�
 | 決めたこと | 結果 |
 |---|---|
 | 判定をブラウザで行う | サーバーは軽い。一方、点数は送られた値を信じる |
-| 鍵入りの URL でだけ守る | ログインがいらない。URL が漏れると誰でも見られる。ページはどれも鍵が要る（[api-documentation.md](api-documentation.md)） |
+| 鍵入りの URL でだけ守る | ログインがいらない。URL が漏れると誰でも見られる。鍵なしで開けるページは、写真も鍵も含まない説明ページだけ（[api-documentation.md](api-documentation.md)） |
 | 3秒ごとの問い合わせ | 仕組みが簡単。中央端末への反映は最大で約3秒遅れる |
 | 番号の順番をトランザクションで守る | `after` の問い合わせで写真を取りこぼさない |
 | 中央端末は、最後の番号より新しい記録だけを求める | 通信が軽い。あとからできるひとことは、待っている写真があるときだけ `after` を戻して受け取る（1枚60秒まで） |
 | ひとことを、写真の送信と別の要求で作る | AI が遅くても失敗しても、撮影と送信は止まらない |
 | ひとことのモデルを `infra/config.js` の1か所で決める | 今は `jp.amazon.nova-2-lite-v1:0`。空文字ならひとことだけが止まる。`jp.` で始まらない名前は合成で止める |
+| 写真に「回」の区別がない | 一覧は番号の順だけ。中央端末と履歴は、開くと最初からの全部を出す |
 | お題は、読めなくても空の一覧で続ける | お題の設定が壊れても、撮影は止まらない |
 | 写真を `private, no-store` で返す | 途中にもブラウザのキャッシュにも残らない。画面を開き直すと、画像は毎回 Lambda から読み直しになる |
 | 写真の置き場を別のスタックにする | アプリを作り直しても写真に触れない |

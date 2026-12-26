@@ -54,5 +54,13 @@
     "scope": "express",
     "status": "complete",
     "request": "4f119bc1"
+  },
+  {
+    "uuid": "01a2b0da-d483-7025-bee0-38b5d52ab140",
+    "slug": "photo-sessions",
+    "dirName": "261226-photo-sessions",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "1748e8c6"
   }
 ]

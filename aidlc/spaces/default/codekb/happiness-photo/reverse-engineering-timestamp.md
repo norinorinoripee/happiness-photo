@@ -3,17 +3,17 @@
 ## Run Record
 
 - Date: 2026-12-26
-- Commit: 080a622f5f193c1ce2536e8dae26a3cd9aacc37d
+- Commit: ef4bcc7a90b3852afc50b3e802e321e675bed136
 
-リポジトリ全体を対象にした記録です。前の記録（9c23881）から変わった9つのファイルの差分と、ページの出し方、QR ページ、荷物とモックの作り方、CloudFront の道分け、光り方の設定を読みました。変わっていないほかのファイルは、差分がないことを確かめて前の記録の文章を使いました。2つの `package-lock.json` は、直接の依存の版だけを確かめました。
+リポジトリ全体を対象にした記録です。前の記録（080a622）から変わった7つのファイルの差分（鍵なしの説明ページ）を読み、2つの置き場、一覧の API、撮影ページ、中央端末、履歴、モック、DynamoDB の表と権限を読み直しました。変わっていないほかのファイルは、差分がないことを確かめて前の記録の文章を使いました。2つの `package-lock.json` は差分がないことだけを確かめました。
 
 ## Scope of Analysis
 
 ```yaml
 scope_version: 1
 kind: full
-intent: howto-page
-fingerprint: ed432bddbfc59ed3d8ffd466fa2dd53c8f043644
+intent: photo-sessions
+fingerprint: 22e3ce57fb68fd5645e09a0cd63946e00a5c7321
 analyzed:
   paths:
     - ./
@@ -21,6 +21,7 @@ analyzed:
     - 撮影ページ
     - 中央端末ページ
     - QR ページ
+    - 説明ページ
     - お題
     - 履歴
     - ひとこと

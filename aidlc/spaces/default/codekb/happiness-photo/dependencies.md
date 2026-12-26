@@ -44,7 +44,8 @@ flowchart TD
 | `effects.js` | `glow.css` のクラスの名前 `digit-box`、`is-set`、`is-counting`、`is-revealed`、`effect-canvas`、`effect-front`、`effect-night`、`is-night` |
 | `effects.js` | `app.css` の `is-caption`（発表の途中の一文） |
 | `team.js` | `team.html` の要素の id。お題、履歴、ひとことの要素だけは、なくても動く |
-| `build-mock.js` | `public/js/` のファイルの名前と特定の行の文字。3つの HTML の名前と、その中の決まった文字 |
+| `build-mock.js` | `public/js/` のファイルの名前と特定の行の文字。4つの HTML の名前と、説明ページ以外の中の決まった文字（`qr.html` の `href="/asobikata"` も） |
+| `howto.html` | `config/glow.json` の段階の名前と境目、`team.html` のボタンの名前（文で書き写している。`test/howto.test.js` がずれを見つける） |
 | `infra/lib/app-stack.js` | `build-lambda.js` が作る `.lambda-build/` |
 | `comments.js` を使う画面 | `app.css` のクラスの名前 `<先頭>-comment`、`<先頭>-clear`（先頭は `history`、`board`、`board-show`）と `has-comment`、`with-comment` |
 | `deploy-aws.yml` | App スタックの出力 `AssetsBucketName`、`DistributionId` |
