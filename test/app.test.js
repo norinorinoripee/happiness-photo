@@ -1,26 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile, cp, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp, MAX_IMAGE_BYTES } from '../server/app.js';
 import { createAwsStore } from '../server/aws-store.js';
 import { CommentError } from '../server/commenter.js';
-import { createMockS3, createMockDynamo } from './helpers/aws-mocks.js';
+import { FIRST_SESSION, SESSION_KEY, TEST_KEY, createMockS3, createMockDynamo, seedSession } from './helpers/aws-mocks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const KEY = 'test-key-0123456789abcdef';
+const KEY = SESSION_KEY; // セッション1の鍵
+const ADMIN_KEY = TEST_KEY; // 管理の鍵
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
 const jpegDataUrl = (buf = JPEG) => `data:image/jpeg;base64,${buf.toString('base64')}`;
 
-// 一時フォルダに保存先と設定のコピーを作り、本番の data/ と config/ は使わない
+// 一時フォルダに保存先と設定のコピーを作り、本番の data/ と config/ は使わない。
+// 鍵の決まったセッション1を先に入れておく
 async function startServer(t, options = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'happiness-app-'));
   const dataDir = path.join(dir, 'data');
   const configDir = path.join(dir, 'config');
   await cp(path.join(ROOT, 'config'), configDir, { recursive: true });
-  const app = await createApp({ eventKey: KEY, dataDir, configDir, ...options });
+  await mkdir(dataDir);
+  await writeFile(path.join(dataDir, 'sessions.json'), JSON.stringify([FIRST_SESSION]), 'utf8');
+  const app = await createApp({ eventKey: ADMIN_KEY, dataDir, configDir, ...options });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -304,7 +308,7 @@ test('FR4.3: healthCheck を渡すと GET /api/healthz が {"ok":true} を返す
   try {
     const bad = await fetch(`${base}/api/healthz`);
     assert.equal(bad.status, 500);
-    assert.ok(!(await bad.text()).includes(KEY));
+    assert.ok(!(await bad.text()).includes(ADMIN_KEY));
   } finally {
     console.error = origError;
   }
@@ -415,7 +419,7 @@ test('NFR5, FR1.3, NFR6: 鍵が違う・番号がないと 404。10分をすぎ�
 
 test('NFR5.2: 置き場を差し替えたアプリ（S3 と DynamoDB の置き場）でも、送る・一覧・画像の取得が動く', async (t) => {
   const s3 = createMockS3();
-  const ddb = createMockDynamo();
+  const ddb = seedSession(createMockDynamo());
   const store = createAwsStore({ s3, ddb, bucket: 'photos-bucket', table: 'photos-table' });
   const { base, dataDir } = await startServer(t, { store });
 
@@ -434,4 +438,212 @@ test('NFR5.2: 置き場を差し替えたアプリ（S3 と DynamoDB の置き�
   // 手元の data/ には何も書かない
   assert.equal(await savedCount(dataDir), 0);
   assert.equal(s3.objects.size, 1);
+});
+
+// ---- セッションと管理 ----
+
+const shot = { team: 1, score: 50, image: jpegDataUrl() };
+
+// 管理の API を呼ぶ。key に null を渡すとヘッダーなし
+function callAdmin(base, route, { body, key = ADMIN_KEY, method = 'POST' } = {}) {
+  return fetch(`${base}/api/kanri/${route}`, {
+    method,
+    headers: { ...(key === null ? {} : { 'x-admin-key': key }), 'Content-Type': 'application/json' },
+    ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+}
+
+const listSessions = async (base) => (await (await callAdmin(base, 'sessions', { method: 'GET' })).json()).sessions;
+const keyOf = (session) => session.qrUrl.match(/\/e\/([^/]+)\/qr$/)[1];
+
+async function makeSession(base, name) {
+  const res = await callAdmin(base, 'sessions', { body: { name } });
+  assert.equal(res.status, 201);
+  const { session } = await res.json();
+  return { ...session, key: keyOf(session) };
+}
+
+// console.error に出た文を、エラーの中身まで集める
+function collectLogs(t) {
+  const lines = [];
+  t.mock.method(console, 'error', (...args) => lines.push(args.map((a) => (a instanceof Error ? `${a.stack}` : String(a))).join(' ')));
+  return lines;
+}
+
+test('FR1: 管理の画面は鍵なしで開けるが中身は出ない。鍵なし・違う鍵・セッションの鍵では、一覧も操作も 404', async (t) => {
+  const { base } = await startServer(t);
+  const page = await fetch(`${base}/kanri`);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  const html = await page.text();
+  assert.ok(!html.includes(ADMIN_KEY) && !html.includes(FIRST_SESSION.secret) && !html.includes(FIRST_SESSION.name));
+
+  for (const key of [null, '', 'wrong-key-0123456789abcdef', KEY, `${ADMIN_KEY}x`]) {
+    const label = String(key);
+    assert.equal((await callAdmin(base, 'sessions', { key, method: 'GET' })).status, 404, label);
+    assert.equal((await callAdmin(base, 'sessions', { key, body: { name: '姉テスト' } })).status, 404, label);
+    for (const action of ['close', 'reopen', 'renew-url']) {
+      const res = await callAdmin(base, `sessions/1/${action}`, { key });
+      assert.equal(res.status, 404, `${label} ${action}`);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+    }
+  }
+  // 何も変わっていない
+  assert.deepEqual((await listSessions(base)).map((s) => [s.id, s.status, keyOf(s)]), [[1, 'open', KEY]]);
+});
+
+test('FR2: 名前を付けて作ると、別々の URL で一覧に出る。乱数そのものは返さない。だめな名前は 400', async (t) => {
+  const { base } = await startServer(t, { publicBaseUrl: 'https://photo.example.test' });
+  const ane = await makeSession(base, ' 姉テスト ');
+  const shogatsu = await makeSession(base, 'お正月');
+  assert.notEqual(ane.key, shogatsu.key);
+  assert.equal(ane.qrUrl, `https://photo.example.test/e/${ane.key}/qr`);
+  assert.equal(ane.boardUrl, `https://photo.example.test/e/${ane.key}/board`);
+
+  const res = await callAdmin(base, 'sessions', { method: 'GET' });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const text = await res.text();
+  assert.ok(!text.includes('"secret"') && !text.includes(ADMIN_KEY));
+  assert.deepEqual(JSON.parse(text).sessions.map((s) => [s.id, s.name, s.status, s.photos, Boolean(s.createdAt)]),
+    [[1, 'これまでのテスト', 'open', 0, false], [2, '姉テスト', 'open', 0, true], [3, 'お正月', 'open', 0, true]]);
+
+  for (const name of ['', '   ', 'あ'.repeat(31), 'あ\nい', 5, undefined]) {
+    const bad = await callAdmin(base, 'sessions', { body: { name } });
+    assert.equal(bad.status, 400, JSON.stringify(name));
+    assert.match((await bad.json()).error, /1〜30文字/);
+  }
+  assert.equal((await listSessions(base)).length, 3);
+});
+
+test('FR3, FR3.1, FR7: セッションの鍵で3つのページが開き、写真はほかのセッションの一覧にも番号の取得にも出ない。返事に名前が入る', async (t) => {
+  const { base } = await startServer(t);
+  const { key } = await makeSession(base, '姉テスト');
+  for (const page of ['team/1', 'board', 'qr']) {
+    const res = await fetch(`${base}/e/${key}/${page}`);
+    assert.equal(res.status, 200, page);
+    assert.match(await res.text(), /id="session-name"/, page);
+    assert.equal((await fetch(`${base}/e/${ADMIN_KEY}/${page}`)).status, 404, `管理の鍵 ${page}`);
+  }
+  const { photo } = await (await postPhoto(base, shot, key)).json();
+  assert.deepEqual((await (await fetch(`${base}/api/e/${KEY}/photos`)).json()).photos, []);
+  assert.equal((await fetch(`${base}/api/e/${KEY}/photos/${photo.id}.jpg`)).status, 404);
+  assert.equal((await postComment(base, photo.id)).status, 404);
+  assert.equal((await fetch(`${base}/api/e/${key}/photos/${photo.id}.jpg`)).status, 200);
+
+  for (const route of ['config', 'photos', 'qr']) {
+    const { session } = await (await fetch(`${base}/api/e/${key}/${route}`)).json();
+    assert.deepEqual(session, { name: '姉テスト', status: 'open' }, route);
+  }
+});
+
+test('FR4, FR4.1, FR4.2: 閉じると送信は 409（code: closed）で何も残らず、見るのとひとことはできる。また開くと送れる', async (t) => {
+  const { base, dataDir, photo } = await startWithCommenter(t, okAnswer);
+  for (let i = 0; i < 2; i++) { // 2回閉じてもエラーにならない
+    const res = await callAdmin(base, 'sessions/1/close');
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).session.status, 'closed');
+  }
+  // 本文がおかしくても、先に閉じていることを知らせる
+  for (const body of [shot, { team: 99 }, {}]) {
+    const refused = await postPhoto(base, body);
+    assert.equal(refused.status, 409);
+    const json = await refused.json();
+    assert.equal(json.code, 'closed');
+    assert.equal(typeof json.error, 'string');
+  }
+  assert.equal(await savedCount(dataDir), 1);
+  assert.deepEqual(await readdir(path.join(dataDir, 'photos')), ['1.jpg']);
+
+  for (const page of ['team/1', 'board', 'qr']) assert.equal((await fetch(`${base}/e/${KEY}/${page}`)).status, 200, page);
+  const list = await (await fetch(`${base}/api/e/${KEY}/photos`)).json();
+  assert.equal(list.photos.length, 1);
+  assert.equal(list.session.status, 'closed');
+  assert.equal((await fetch(`${base}/api/e/${KEY}/photos/1.jpg`)).status, 200);
+  assert.equal((await (await postComment(base, photo.id)).json()).photo.comment, COMMENT);
+
+  assert.equal((await callAdmin(base, 'sessions/1/reopen')).status, 200);
+  assert.equal((await (await fetch(`${base}/api/e/${KEY}/config`)).json()).session.status, 'open');
+  assert.equal((await postPhoto(base, shot)).status, 201);
+});
+
+test('NFR2: 受付を通ったあと、記録を書く前に閉じられても 409 になり、記録も画像も残らない（S3 と DynamoDB）', async (t) => {
+  const s3 = createMockS3();
+  const ddb = seedSession(createMockDynamo());
+  const store = createAwsStore({ s3, ddb, bucket: 'photos-bucket', table: 'photos-table' });
+  const { base } = await startServer(t, { store });
+  const send = s3.send.bind(s3);
+  s3.send = async (command) => {
+    const out = await send(command);
+    if (command.constructor.name === 'PutObjectCommand') await callAdmin(base, 'sessions/1/close');
+    return out;
+  };
+  const res = await postPhoto(base, shot);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'closed');
+  assert.equal(s3.objects.size, 0);
+  assert.deepEqual((await (await fetch(`${base}/api/e/${KEY}/photos`)).json()).photos, []);
+});
+
+test('FR5: URL を作り直すと、前の URL は 404、新しい URL は同じ写真を出す。ない番号の操作は 404 で、セッションは増えない', async (t) => {
+  const { base } = await startServer(t);
+  await postPhoto(base, shot);
+  const { session } = await (await callAdmin(base, 'sessions/1/renew-url')).json();
+  const newKey = keyOf(session);
+  assert.notEqual(newKey, KEY);
+  for (const url of [`/e/${KEY}/team/1`, `/e/${KEY}/board`, `/api/e/${KEY}/config`, `/api/e/${KEY}/photos/1.jpg`]) {
+    assert.equal((await fetch(base + url)).status, 404, url);
+  }
+  assert.equal((await postPhoto(base, shot)).status, 404);
+  assert.equal((await (await fetch(`${base}/api/e/${newKey}/photos`)).json()).photos.length, 1);
+  assert.equal((await fetch(`${base}/api/e/${newKey}/photos/1.jpg`)).status, 200);
+
+  for (const id of ['9', '0', '-1', '1.5', 'x', '99999999999999999999']) {
+    for (const action of ['close', 'reopen', 'renew-url']) {
+      assert.equal((await callAdmin(base, `sessions/${id}/${action}`)).status, 404, `${id} ${action}`);
+    }
+  }
+  assert.deepEqual((await listSessions(base)).map((s) => s.id), [1]);
+});
+
+test('NFR1: セッションの画面と API の返事に、管理の鍵もほかのセッションの鍵も出ない', async (t) => {
+  const { base } = await startServer(t);
+  const other = await makeSession(base, 'お正月');
+  await postPhoto(base, shot);
+  for (const url of [
+    `/e/${KEY}/team/1`, `/e/${KEY}/board`, `/e/${KEY}/qr`,
+    `/api/e/${KEY}/config`, `/api/e/${KEY}/photos`, `/api/e/${KEY}/qr`,
+  ]) {
+    const res = await fetch(base + url);
+    assert.equal(res.status, 200, url);
+    const seen = `${await res.text()} ${JSON.stringify([...res.headers])}`;
+    assert.ok(!seen.includes(ADMIN_KEY), url);
+    assert.ok(!seen.includes(other.key), url);
+  }
+});
+
+test('NFR1: エラーのログに、管理の鍵もセッションの鍵も出ない（/E/ の大文字も）', async (t) => {
+  const { base, configDir } = await startServer(t);
+  await writeFile(path.join(configDir, 'teams.json'), '{broken', 'utf8');
+  const lines = collectLogs(t);
+  for (const url of [`/e/${KEY}/team/1`, `/E/${KEY}/team/1`, `/api/e/${KEY}/config`, `/API/E/${KEY}/qr`]) {
+    assert.equal((await fetch(base + url)).status, 500, url);
+  }
+  assert.equal(lines.length, 4);
+  for (const line of lines) assert.match(line, /\/e\/<key>\//i);
+  assert.ok(!lines.join('\n').includes(FIRST_SESSION.secret));
+  assert.ok(!lines.join('\n').includes(ADMIN_KEY));
+});
+
+test('NFR1: % の書きまちがい・桁の大きい番号・形の違う鍵は、ログに何も書かずに 404', async (t) => {
+  const { base } = await startServer(t);
+  const lines = collectLogs(t);
+  const { secret } = FIRST_SESSION;
+  for (const key of [`${KEY}%`, `%E0%A4%A`, `99999999999999999999-${secret}`, `999999999-${secret}`, `01-${secret}`, `1-${secret.toUpperCase()}`, `2-${secret}`, `1-${'0'.repeat(32)}`]) {
+    for (const url of [`/e/${key}/board`, `/api/e/${key}/config`]) {
+      const res = await fetch(base + url);
+      assert.equal(res.status, 404, url);
+      assert.equal(await res.text(), '見つかりません');
+    }
+  }
+  assert.deepEqual(lines, []);
 });

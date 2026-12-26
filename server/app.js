@@ -1,5 +1,8 @@
-// Express のアプリを作る（FR1、FR1.1、FR3.1、FR4、NFR1、NFR4）
+// Express のアプリを作る（FR1〜FR7、NFR1、NFR2）
 // テストから鍵、保存先、設定の場所を渡せるように、関数として作る。
+// 鍵は2種類:
+//   管理の鍵（eventKey）     /api/kanri だけ。x-admin-key ヘッダーで受け取り、URL には入れない
+//   セッションの鍵           /e/<鍵>/… と /api/e/<鍵>/…。セッションごとに違う（server/sessions.js）
 import express from 'express';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
@@ -8,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { createStore } from './store.js';
 import { CommentError } from './commenter.js';
+import { SessionClosedError, cleanSessionName, parseSessionKey, sessionKey } from './sessions.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -149,10 +153,19 @@ function failureReason(err) {
   return parts.filter(Boolean).join(' ');
 }
 
+// ログに書く道。セッションの鍵（/e/ のあと）と管理の鍵を伏せる（NFR1）
+function maskKeys(urlPath, eventKey) {
+  return urlPath.replace(/(\/e\/)[^/]+/gi, '$1<key>').replaceAll(eventKey, '<key>');
+}
+
+// セッションの画面に返す中身。鍵や番号は入れない
+const toSessionView = ({ name, status }) => ({ name, status });
+
 // async の route のエラーを error ハンドラーへ渡す
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-// store: 置き場（add / list / get / readImage / claimComment / setComment。すべて非同期）。
+// eventKey: 管理の鍵
+// store: 置き場（つなぎ口は server/store.js の先頭）。
 //        渡されなければ1周目どおり手元の data/ に置く（createStore({ dataDir })）。
 //        AWS では server/lambda.js が S3 と DynamoDB の置き場（server/aws-store.js）を渡す。
 // publicBaseUrl: QR と URL の元（例 https://photo.ntalab.foo）。なければ受け取った Host から作る。
@@ -189,10 +202,18 @@ export async function createApp({
   app.use('/vendor/face-api/dist', express.static(path.join(FACE_API_DIR, 'dist')));
   app.use('/vendor/face-api/model', express.static(path.join(FACE_API_DIR, 'model')));
 
-  // 鍵の確認（ページと API の両方）
-  function requireKey(req, _res, next) {
-    if (!keyMatches(eventKey, req.params.key)) return next(new NotFound());
+  // セッションの鍵の確認（ページと API の両方）。合えば res.locals.session に記録を入れる
+  const requireSession = wrap(async (req, res, next) => {
+    const given = parseSessionKey(req.params.key);
+    const session = given && await store.getSession(given.id);
+    if (!session || !keyMatches(session.secret, given.secret)) throw new NotFound();
+    res.locals.session = session;
     next();
+  });
+
+  // 管理の鍵の確認
+  function requireAdmin(req, _res, next) {
+    next(keyMatches(eventKey, req.get('x-admin-key')) ? undefined : new NotFound());
   }
 
   const sendPage = (name) => (_req, res, next) => {
@@ -203,14 +224,16 @@ export async function createApp({
   };
 
   // ---- ページ ----
-  app.get('/e/:key/team/:team', requireKey, wrap(async (req, res, next) => {
+  app.get('/e/:key/team/:team', requireSession, wrap(async (req, res, next) => {
     const team = parseIntStrict(req.params.team);
     const teams = await loadTeams(configDir);
     if (!teams.some((t) => t.id === team)) throw new NotFound();
     sendPage('team.html')(req, res, next);
   }));
-  app.get('/e/:key/board', requireKey, sendPage('board.html'));
-  app.get('/e/:key/qr', requireKey, sendPage('qr.html'));
+  app.get('/e/:key/board', requireSession, sendPage('board.html'));
+  app.get('/e/:key/qr', requireSession, sendPage('qr.html'));
+  // 管理の画面。中身は鍵の入力欄だけで、一覧と操作は管理の API が鍵を確かめてから返す（FR1）
+  app.get('/kanri', sendPage('kanri.html'));
   // あそびかたの説明。写真も鍵も含まないので、前もって家族に送れるように鍵なしで見せる
   app.get('/asobikata', sendPage('howto.html'));
 
@@ -224,18 +247,67 @@ export async function createApp({
     }));
   }
 
-  // ---- API ----
+  // ---- 管理の API（FR1、FR2、FR4、FR4.2、FR5）----
+  const admin = express.Router();
+  admin.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  admin.use(requireAdmin);
+  admin.use(express.json());
+
+  function toAdminSession(req, session) {
+    const { id, name, status, createdAt, closedAt, photos } = session;
+    const url = `${baseUrl(req, publicBaseUrl)}/e/${sessionKey(session)}`;
+    return { id, name, status, createdAt, closedAt, photos, qrUrl: `${url}/qr`, boardUrl: `${url}/board` };
+  }
+
+  admin.get('/sessions', wrap(async (req, res) => {
+    const sessions = await store.listSessions();
+    res.json({ sessions: sessions.map((session) => toAdminSession(req, session)) });
+  }));
+
+  admin.post('/sessions', wrap(async (req, res) => {
+    const name = cleanSessionName(req.body?.name);
+    if (name === null) throw new BadRequest('名前は1〜30文字にしてください');
+    res.status(201).json({ session: toAdminSession(req, await store.createSession({ name })) });
+  }));
+
+  // 番号の1つのセッションを変え、変えたあとの記録を返す。ない番号は 404
+  const changeSession = (change) => wrap(async (req, res) => {
+    const id = parseIntStrict(req.params.id);
+    const session = Number.isNaN(id) ? null : await change(id);
+    if (!session) throw new NotFound();
+    res.json({ session: toAdminSession(req, session) });
+  });
+  admin.post('/sessions/:id/close', changeSession((id) => store.setSessionStatus(id, 'closed')));
+  admin.post('/sessions/:id/reopen', changeSession((id) => store.setSessionStatus(id, 'open')));
+  admin.post('/sessions/:id/renew-url', changeSession((id) => store.renewSessionSecret(id)));
+
+  app.use('/api/kanri', admin);
+
+  // ---- セッションの API ----
   const api = express.Router({ mergeParams: true });
-  api.use(requireKey);
+  // Lambda では、記録を待っている間に本文が読めなくなる（stream is not readable）。
+  // そのため、鍵の形だけを先に確かめ、本文を読んでから、記録の乱数と比べる
+  api.use((req, _res, next) => next(parseSessionKey(req.params.key) ? undefined : new NotFound()));
   api.use(express.json({ limit: JSON_BODY_LIMIT }));
+  api.use(requireSession);
+  // このセッションの写真だけを読み書きする（FR3）
+  api.use((_req, res, next) => {
+    res.locals.photos = store.photosOf(res.locals.session.id);
+    next();
+  });
 
   api.get('/config', wrap(async (_req, res) => {
     const [teams, tiers, topics] = await Promise.all([loadTeams(configDir), loadGlow(configDir), loadTopics(configDir)]);
     res.set('Cache-Control', 'no-store');
-    res.json({ teams, tiers, topics, comments: Boolean(commenter) });
+    res.json({ teams, tiers, topics, comments: Boolean(commenter), session: toSessionView(res.locals.session) });
   }));
 
   api.post('/photos', wrap(async (req, res) => {
+    // ここで開いていても、記録を書くまでに閉じられることがある。そのときは置き場が同じエラーを投げる（NFR2）
+    if (res.locals.session.status !== 'open') throw new SessionClosedError();
     const body = req.body;
     if (!body || typeof body !== 'object') throw new BadRequest('送るデータが空です');
     const team = parseIntStrict(body.team);
@@ -247,7 +319,7 @@ export async function createApp({
     }
     const topic = parseTopic(body.topic);
     const image = decodeJpegDataUrl(body.image);
-    const photo = await store.add({ team, score, image, topic });
+    const photo = await res.locals.photos.add({ team, score, image, topic });
     res.status(201).json({ photo });
   }));
 
@@ -257,16 +329,16 @@ export async function createApp({
       after = parseIntStrict(req.query.after);
       if (Number.isNaN(after)) throw new BadRequest('after は 0 以上の整数にしてください');
     }
-    const photos = await store.list({ after });
+    const photos = await res.locals.photos.list({ after });
     res.set('Cache-Control', 'no-store');
-    res.json({ photos });
+    res.json({ photos, session: toSessionView(res.locals.session) });
   }));
 
   api.get('/photos/:id.jpg', wrap(async (req, res) => {
     const id = parseIntStrict(req.params.id);
-    const photo = Number.isNaN(id) ? null : await store.get(id);
+    const photo = Number.isNaN(id) ? null : await res.locals.photos.get(id);
     if (!photo) throw new NotFound();
-    const image = await store.readImage(photo);
+    const image = await res.locals.photos.readImage(photo);
     // 家族の写真なので、途中のキャッシュにもブラウザのキャッシュにも残さない（NFR4.6）
     res.set('Cache-Control', 'private, no-store');
     res.type('image/jpeg');
@@ -276,14 +348,14 @@ export async function createApp({
   // 写真にひとことを足し、足したあとの記録を返す（FR1〜FR1.3）。
   // 失敗しても、ログに書いてひとことなしの記録を返す（画面にエラーを出さない。NFR1）。
   // ログは番号、時間、トークン数、エラーの名前だけ。写真、ひとこと、お題は書かない（NFR4）
-  async function addComment(photo) {
+  async function addComment(photos, photo) {
     const startedAt = now();
     try {
       // 同時に頼まれても、AI を呼ぶのは印を付けられた1つだけ
-      if (!await store.claimComment(photo.id)) return await store.get(photo.id) ?? photo;
-      const image = await store.readImage(photo);
+      if (!await photos.claimComment(photo.id)) return await photos.get(photo.id) ?? photo;
+      const image = await photos.readImage(photo);
       const { comment, topicClear, usage } = await commenter({ image, topic: photo.topic });
-      const updated = await store.setComment(photo.id, { comment, topicClear });
+      const updated = await photos.setComment(photo.id, { comment, topicClear });
       logger.log(`ひとこと: 写真 ${photo.id} できました ${now() - startedAt}ms 入力 ${usage?.inputTokens} 出力 ${usage?.outputTokens} トークン`);
       return updated;
     } catch (err) {
@@ -292,27 +364,29 @@ export async function createApp({
     }
   }
 
+  // 閉じる直前に送った写真にも付けるので、閉じていても受け付ける（写真は増えない）
   api.post('/photos/:id/comment', wrap(async (req, res) => {
+    const { photos } = res.locals;
     const id = parseIntStrict(req.params.id);
-    const photo = Number.isNaN(id) ? null : await store.get(id);
+    const photo = Number.isNaN(id) ? null : await photos.get(id);
     if (!photo) throw new NotFound();
     const isNew = now() - Date.parse(photo.createdAt) <= COMMENT_WINDOW_MS;
     const canAsk = commenter && !photo.comment && isNew;
     res.set('Cache-Control', 'no-store');
-    res.json({ photo: canAsk ? await addComment(photo) : photo });
+    res.json({ photo: canAsk ? await addComment(photos, photo) : photo });
   }));
 
   api.get('/qr', wrap(async (req, res) => {
     const teams = await loadTeams(configDir);
-    const base = baseUrl(req, publicBaseUrl);
-    const key = encodeURIComponent(eventKey);
+    const { session } = res.locals;
+    const base = `${baseUrl(req, publicBaseUrl)}/e/${sessionKey(session)}`;
     const items = await Promise.all(teams.map(async (t) => {
-      const url = `${base}/e/${key}/team/${t.id}`;
+      const url = `${base}/team/${t.id}`;
       const qr = await QRCode.toDataURL(url, { margin: 1, width: 320 });
       return { team: t.id, name: t.name, url, qr };
     }));
     res.set('Cache-Control', 'no-store');
-    res.json({ items, boardUrl: `${base}/e/${key}/board` });
+    res.json({ items, boardUrl: `${base}/board`, session: toSessionView(session) });
   }));
 
   app.use('/api/e/:key', api);
@@ -322,11 +396,15 @@ export async function createApp({
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, _next) => {
-    if (err instanceof NotFound) {
+    // URL の % の書きまちがい（URIError）は、エラーの文に鍵が入るので、ログに書かずに 404 にする（NFR1）
+    if (err instanceof NotFound || err instanceof URIError) {
       return res.status(404).type('text/plain; charset=utf-8').send('見つかりません');
     }
     if (err instanceof BadRequest) {
       return res.status(400).json({ error: err.reason });
+    }
+    if (err instanceof SessionClosedError) {
+      return res.status(409).json({ error: 'このセッションは おわりました。写真は送れません', code: 'closed' });
     }
     if (err && err.type === 'entity.too.large') {
       return res.status(400).json({ error: TOO_LARGE_MESSAGE });
@@ -335,7 +413,7 @@ export async function createApp({
       return res.status(400).json({ error: '送るデータの形が正しくありません' });
     }
     // 予期しないエラー: ログに書いて 500。サーバー全体は止めない。
-    console.error(`[${new Date().toISOString()}] ${req.method} ${req.path.replace(eventKey, '<key>')}:`, err);
+    console.error(`[${new Date().toISOString()}] ${req.method} ${maskKeys(req.path, eventKey)}:`, err);
     if (res.headersSent) return;
     res.status(500).json({ error: 'サーバーで問題が起きました。もう一度ためしてね' });
   });

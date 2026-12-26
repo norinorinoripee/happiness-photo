@@ -17,11 +17,13 @@ const apiBase = `/api/e/${key}`;
 
 const list = document.getElementById('board-list');
 const status = document.getElementById('board-status');
+const sessionName = document.getElementById('session-name'); // 古い board.html にはない
 
 let config = null; // { teams, tiers, comments }
 let lastId = 0;
 let count = 0; // 一覧に並べた枚数
 let isLoaded = false; // 最初の一覧を受け取ったか
+let isClosed = false; // セッションが閉じているか
 let bigShow = null; // いま大きく出している写真 { id, showComment }
 const known = new Map(); // 番号 → 受け取った写真。ひとことがあとから届いたら、ここの記録に足す
 const captions = new Map(); // 番号 → 一覧の説明の要素
@@ -93,7 +95,17 @@ function renderItem(photo) {
 }
 
 function updateStatus() {
-  status.textContent = count === 0 ? 'しゃしんを まっているよ…' : `いままでの しゃしん: ${count} まい`;
+  const total = count === 0 ? '' : `いままでの しゃしん: ${count} まい`;
+  if (isClosed) status.textContent = total ? `おわりました（${total}）` : 'おわりました';
+  else status.textContent = total || 'しゃしんを まっているよ…';
+}
+
+// 名前を出し、閉じているかを覚える（FR4.1、FR7）。古いサーバーの返事には session がないので、開いているとみなす
+function applySession(session) {
+  isClosed = session?.status === 'closed';
+  if (!sessionName) return;
+  sessionName.textContent = session?.name ?? '';
+  sessionName.hidden = !session?.name;
 }
 
 function addToList(photo) {
@@ -198,9 +210,13 @@ async function showBig(photo, ms) {
   }
 }
 
+function requireOk(res, what) {
+  if (!res.ok) throw Object.assign(new Error(`${what} ${res.status}`), { status: res.status });
+}
+
 async function loadConfig() {
   const res = await fetch(`${apiBase}/config`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`config ${res.status}`);
+  requireOk(res, 'config');
   const data = await res.json();
   if (!Array.isArray(data.tiers) || !Array.isArray(data.teams)) throw new Error('config の形が正しくない');
   config = data;
@@ -244,8 +260,9 @@ async function poll() {
   try {
     if (!config) await loadConfig();
     const res = await fetch(`${apiBase}/photos?after=${waiter.after(lastId)}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`photos ${res.status}`);
-    const { photos } = await res.json();
+    requireOk(res, 'photos');
+    const { photos, session } = await res.json();
+    applySession(session);
     // 受け取った時点で進めるので、大きく出している間に同じ写真をもう一度出さない
     receivePhotos(photos);
     updateStatus();
@@ -253,7 +270,9 @@ async function poll() {
   } catch (err) {
     // 通信に失敗しても、次の問い合わせを続ける
     console.error('問い合わせに失敗:', err);
-    status.textContent = 'つながるのを まっているよ…';
+    status.textContent = err.status === 404
+      ? 'この QR は もう つかえないよ。あたらしい QR を よんでね' // URL が作り直された（FR5）
+      : 'つながるのを まっているよ…';
     status.dataset.kind = 'warn';
   } finally {
     setTimeout(poll, POLL_MS);

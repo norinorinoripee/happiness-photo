@@ -1,0 +1,97 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1",
+    "FR1.1",
+    "FR2",
+    "FR3",
+    "FR3.1",
+    "FR4",
+    "FR4.1",
+    "FR4.2",
+    "FR5",
+    "FR6",
+    "FR7",
+    "NFR1",
+    "NFR2",
+    "NFR3",
+    "NFR4"
+  ],
+  "coverage": [
+    {
+      "id": "FR1",
+      "status": "OK",
+      "target": "server/app.js"
+    },
+    {
+      "id": "FR1.1",
+      "status": "OK",
+      "target": "public/js/kanri.js"
+    },
+    {
+      "id": "FR2",
+      "status": "OK",
+      "target": "server/sessions.js"
+    },
+    {
+      "id": "FR3",
+      "status": "OK",
+      "target": "server/aws-store.js"
+    },
+    {
+      "id": "FR3.1",
+      "status": "OK",
+      "target": "server/app.js"
+    },
+    {
+      "id": "FR4",
+      "status": "OK",
+      "target": "server/aws-store.js"
+    },
+    {
+      "id": "FR4.1",
+      "status": "OK",
+      "target": "public/js/team.js"
+    },
+    {
+      "id": "FR4.2",
+      "status": "OK",
+      "target": "public/js/team.js"
+    },
+    {
+      "id": "FR5",
+      "status": "OK",
+      "target": "server/aws-store.js"
+    },
+    {
+      "id": "FR6",
+      "status": "OK",
+      "target": "server/aws-store.js"
+    },
+    {
+      "id": "FR7",
+      "status": "OK",
+      "target": "public/js/board.js"
+    },
+    {
+      "id": "NFR1",
+      "status": "OK",
+      "target": "server/app.js"
+    },
+    {
+      "id": "NFR2",
+      "status": "OK",
+      "target": "server/aws-store.js"
+    },
+    {
+      "id": "NFR3",
+      "status": "OK",
+      "target": "test/app.test.js"
+    },
+    {
+      "id": "NFR4",
+      "status": "OK",
+      "target": "public/css/app.css"
+    }
+  ]
+}

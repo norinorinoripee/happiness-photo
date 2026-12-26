@@ -5,6 +5,7 @@ const key = match ? match[1] : '';
 const list = document.getElementById('qr-list');
 const message = document.getElementById('qr-message');
 const boardUrl = document.getElementById('board-url');
+const sessionName = document.getElementById('session-name'); // 古い qr.html にはない
 
 async function start() {
   if (!match) {
@@ -13,8 +14,16 @@ async function start() {
   }
   try {
     const res = await fetch(`/api/e/${key}/qr`, { cache: 'no-store' });
+    if (res.status === 404) {
+      message.textContent = 'この QR は もう つかえないよ。あたらしい QR を よんでね';
+      return;
+    }
     if (!res.ok) throw new Error(`qr ${res.status}`);
-    const { items, boardUrl: board } = await res.json();
+    const { items, boardUrl: board, session } = await res.json();
+    if (sessionName && session?.name) {
+      sessionName.textContent = session.name;
+      sessionName.hidden = false;
+    }
     for (const item of items) {
       const li = document.createElement('li');
       li.className = 'qr-item';
@@ -33,7 +42,7 @@ async function start() {
     }
     boardUrl.href = board;
     boardUrl.textContent = board;
-    message.textContent = '';
+    message.textContent = session?.status === 'closed' ? 'この セッションは おわったよ。しゃしんは みられるよ' : '';
   } catch (err) {
     console.error('QR コードの読み込みに失敗:', err);
     message.textContent = 'QR コードを よみこめなかったよ。ページを よみこみなおしてね。';

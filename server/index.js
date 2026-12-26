@@ -1,6 +1,6 @@
 // サーバーの起動（NFR2）
 // 環境変数:
-//   EVENT_KEY  必須。16文字以上の推測されにくい鍵
+//   EVENT_KEY  必須。管理の鍵（/kanri で入れる）。16文字以上の推測されにくい鍵
 //   PORT       初期値 3000
 //   DATA_DIR   初期値 data/（リポジトリ直下からの場所）
 import os from 'node:os';
@@ -23,7 +23,7 @@ if (eventKey.length < 16) {
   fail('EVENT_KEY が短すぎます。16文字以上にしてください。');
 }
 if (!/^[A-Za-z0-9_-]+$/.test(eventKey)) {
-  fail('EVENT_KEY には英数字と - _ だけを使ってください（URL に入れるため）。');
+  fail('EVENT_KEY には英数字と - _ だけを使ってください。');
 }
 
 const port = process.env.PORT === undefined ? 3000 : Number(process.env.PORT);
@@ -51,13 +51,9 @@ const server = app.listen(port, () => {
     }
   }
   console.log(`幸せ度フォトのサーバーが動きました（ポート ${port}、保存先 ${dataDir}）`);
-  for (const host of hosts) {
-    const base = `http://${host}:${port}/e/${eventKey}`;
-    console.log(`\n[${host}]`);
-    for (let team = 1; team <= 4; team++) console.log(`  チーム${team}: ${base}/team/${team}`);
-    console.log(`  中央端末: ${base}/board`);
-    console.log(`  QR ページ: ${base}/qr`);
-  }
+  // 鍵の値は画面に出さない（NFR1）
+  console.log('管理の画面を開き、EVENT_KEY の値を入れてください。セッションを作ると、QR と中央端末を開けます。');
+  for (const host of hosts) console.log(`  http://${host}:${port}/kanri`);
 });
 
 server.on('error', (err) => {
