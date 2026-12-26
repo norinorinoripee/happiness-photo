@@ -60,7 +60,15 @@
     "slug": "photo-sessions",
     "dirName": "261226-photo-sessions",
     "scope": "express",
-    "status": "in-flight",
+    "status": "complete",
     "request": "1748e8c6"
+  },
+  {
+    "uuid": "01a2b270-f40a-764b-889b-4cb380c35980",
+    "slug": "line-camera-fix",
+    "dirName": "261226-line-camera-fix",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "5bda7f37"
   }
 ]

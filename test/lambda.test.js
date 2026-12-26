@@ -140,7 +140,7 @@ test('FR1, FR1.1: HTTP API の形のイベントで、撮影ページ・写真�
 
   const qr = await handler(httpEvent('GET', `/api/e/${SESSION_KEY}/qr`));
   const items = JSON.parse(qr.body).items;
-  assert.equal(items[1].url, `https://photo.example.test/e/${SESSION_KEY}/team/2`);
+  assert.equal(items[1].url, `https://photo.example.test/e/${SESSION_KEY}/team/2?openExternalBrowser=1`);
   assert.ok(!qr.body.includes(API_HOST));
 });
 
@@ -152,7 +152,7 @@ test('セッション FR1, FR2, FR4: HTTP API の形のイベントで、作る�
   };
   const { status, session } = await admin('POST', 'sessions', { name: 'お正月' });
   assert.equal(status, 201);
-  const [, key] = session.qrUrl.match(/^https:\/\/photo\.example\.test\/e\/(2-[0-9a-f]{32})\/qr$/);
+  const [, key] = session.qrUrl.match(/^https:\/\/photo\.example\.test\/e\/(2-[0-9a-f]{32})\/qr\?openExternalBrowser=1$/);
 
   const image = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
   const send = () => handler(httpEvent('POST', `/api/e/${key}/photos`, { body: { team: 2, score: 91, image } }));

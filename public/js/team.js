@@ -11,12 +11,14 @@ import { createTopicPicker } from './topics.js';
 import { createHistory } from './history.js';
 import { commentParts } from './comments.js';
 import { createOutbox } from './outbox.js';
+import { createCrashGuard, isAndroidInAppBrowser } from './device.js';
 
 const MAX_SIDE = 1280;
 const JPEG_QUALITY = 0.85;
 const COMMENT_TIMEOUT_MS = 14000; // ひとことを待つ長さの上限（サーバーは11秒で AI を打ち切る）
 const FACE_API_URL = '/vendor/face-api/dist/face-api.esm.js';
 const MODEL_URL = '/vendor/face-api/model';
+const DECORATION_WATCH_MS = 8000; // 発表のあと、ページが落ちないかを見ている長さ（いちばん長い飾りより長く）
 const REOPEN_POLL_MS = 10000; // 閉じている間に、また開いたかを聞く間隔
 const CLOSED_TEXT = 'この セッションは おわったよ。しゃしんは みられるよ';
 const CLOSED_UNSENT_TEXT = 'この セッションは おわったよ。さっきの しゃしんは まだ おくれて いないよ';
@@ -31,6 +33,7 @@ const apiBase = `/api/e/${key}`;
 const el = {
   sessionName: document.getElementById('session-name'), // 古い team.html にはない
   teamName: document.getElementById('team-name'),
+  browserHint: document.getElementById('browser-hint'), // 古い team.html にはない
   result: document.getElementById('result'),
   frame: document.getElementById('result-frame'),
   photo: document.getElementById('result-photo'),
@@ -66,6 +69,10 @@ let history = null;
 let phase = 'open'; // 'open' か 'closed'（セッションが閉じている）か 'gone'（URL が使えない）
 let isWatching = false; // また開くのを待って、サーバーに聞いているか
 const effects = createEffects();
+// 撮影の途中でページが落ちた端末では、飾りと光の動きをやめて軽くする（FR3.1）
+const crashGuard = createCrashGuard(() => sessionStorage);
+let watchTimer = 0;
+let watchNo = 0; // いちばん新しい撮影の番号
 
 function say(text, kind = 'info') {
   el.message.textContent = text;
@@ -93,8 +100,14 @@ function safely(what, fn) {
 function setPhase(value) {
   phase = value;
   el.capture.hidden = phase !== 'open';
+  showBrowserHint();
   if (el.topicCard) showTopic();
   el.retrySend.hidden = outbox.size === 0 || phase === 'gone';
+}
+
+// アプリの中のブラウザではカメラが開かないことがあるので、開き直し方を出す（FR2）
+function showBrowserHint() {
+  if (el.browserHint) el.browserHint.hidden = phase !== 'open' || !isAndroidInAppBrowser(navigator.userAgent);
 }
 
 function showClosed() {
@@ -284,6 +297,13 @@ function loadModels() {
     modelPromise = (async () => {
       const mod = await import(FACE_API_URL);
       const api = mod.default && mod.default.nets ? mod.default : mod;
+      // 使い終わった GPU のメモリをすぐ返す。既定では、1枚調べると 400MB あまりを持ち続ける（FR3）
+      safely('AI のメモリの設定', () => {
+        const flags = api.tf.env();
+        flags.set('WEBGL_DELETE_TEXTURE_THRESHOLD', 0);
+        // 前に落ちた端末では、調べている間のメモリも半分にする（点数の差は 1点ほどまで）
+        if (crashGuard.isLite) flags.set('WEBGL_FORCE_F16_TEXTURES', true);
+      });
       await api.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
       await api.nets.faceExpressionNet.loadFromUri(MODEL_URL);
       faceapi = api;
@@ -327,6 +347,8 @@ function shrink(img) {
   canvas.height = Math.max(1, Math.round(h * scale));
   const ctx = canvas.getContext('2d');
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  img.onload = img.onerror = null;
+  img.removeAttribute('src'); // 元の大きな写真は、もう使わない
   return canvas;
 }
 
@@ -348,6 +370,7 @@ function applyGlow(frame, tier) {
   frame.classList.remove('glow-wait');
   const level = tier ? Number(tier.level) || 0 : 0;
   frame.classList.add(`glow-level-${level}`);
+  frame.classList.toggle('glow-still', crashGuard.isLite);
   frame.style.setProperty('--glow-color', tier && tier.color ? tier.color : 'transparent');
 }
 
@@ -378,6 +401,7 @@ function showResult(imageUrl, score) {
     captionEl: el.tier,
     score,
     level: tier ? tier.level : 0,
+    ...(crashGuard.isLite ? { decorationMs: 0 } : {}),
     onReveal: () => {
       el.tier.textContent = tier ? tier.label : '';
       applyGlow(el.frame, tier);
@@ -438,6 +462,20 @@ async function trySend() {
   }
 }
 
+// 点数の発表と飾りが終わるまで、ページが落ちないかを見ておく
+async function watchShot(shot) {
+  const no = ++watchNo;
+  clearTimeout(watchTimer);
+  crashGuard.begin();
+  try {
+    await shot;
+    await revealing;
+  } finally {
+    // 次の撮影が始まっていたら、印はその撮影が消す
+    if (no === watchNo) watchTimer = setTimeout(crashGuard.end, DECORATION_WATCH_MS);
+  }
+}
+
 async function handleFile(file, topic) {
   effects.stop(); // 前の写真の夜空や花火を残さない
   shownShot = null;
@@ -468,6 +506,7 @@ async function handleFile(file, topic) {
       return;
     }
     const image = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+    canvas.width = canvas.height = 0; // 絵のメモリを返す
     revealing = showResult(image, score);
     // 前に送れなかった写真も残し、一緒に送り直す
     shownShot = { payload: { team, score, image, ...(topic ? { topic } : {}) }, revealed: revealing };
@@ -495,7 +534,7 @@ el.topicNext?.addEventListener('click', () => safely('べつの お題に変え�
 
 el.input.addEventListener('change', () => {
   const file = el.input.files && el.input.files[0];
-  if (file) handleFile(file, shotTopic);
+  if (file) watchShot(handleFile(file, shotTopic));
 });
 
 el.retrySend.addEventListener('click', () => {
@@ -504,11 +543,15 @@ el.retrySend.addEventListener('click', () => {
 
 el.reload.addEventListener('click', () => location.reload());
 
+// 自分で読み込み直したり閉じたりしたときは、落ちたと数えない
+addEventListener('pagehide', crashGuard.end);
+
 async function start() {
   if (!match) {
     say('この ページの URL が ちがうみたい。QR コードを よみこみなおしてね。', 'error');
     return;
   }
+  safely('ブラウザの案内', showBrowserHint);
   safely('履歴の用意', setUpHistory);
   try {
     await loadConfig();

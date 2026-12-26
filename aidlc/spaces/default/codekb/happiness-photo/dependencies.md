@@ -19,6 +19,10 @@ flowchart TD
   team --> outbox["outbox.js"]
   history --> comments
   comments --> feed
+  kanri["kanri.js"] --> kanrikey["kanri-key.js"]
+  app --> sessions["server/sessions.js"]
+  store --> sessions
+  awsstore --> sessions
   index["server/index.js"] --> app["server/app.js"]
   lambda["server/lambda.js"] --> app
   lambda --> awsstore["server/aws-store.js"]
@@ -33,7 +37,7 @@ flowchart TD
   appstack --> conf
 ```
 
-文字での説明：撮影ページは光り方、演出、点数、お題、履歴、ひとこと、送れなかった写真の列の部品を、中央端末は光り方、演出、写真の順番、ひとことの部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
+文字での説明：撮影ページは光り方、演出、点数、お題、履歴、ひとこと、送れなかった写真の列の部品を、中央端末は光り方、演出、写真の順番、ひとことの部品を使います。`effects.js` は両方の画面で共通です。2つの入口は同じアプリ本体を使い、Lambda の入口だけが AWS の置き場を渡します。アプリ本体と2つの置き場は、セッションの決まり（`sessions.js`）を共有します。CDK の入口は3つのスタックを組み立てます。循環する依存はありません。`qr.js` はほかの JS を読みません。
 
 ## import ではないつながり
 
@@ -45,6 +49,10 @@ flowchart TD
 | `effects.js` | `app.css` の `is-caption`（発表の途中の一文） |
 | `team.js` | `team.html` の要素の id。お題、履歴、ひとことの要素だけは、なくても動く |
 | `build-mock.js` | `public/js/` のファイルの名前と特定の行の文字。4つの HTML の名前と、説明ページ以外の中の決まった文字（`qr.html` の `href="/asobikata"` も） |
+| `kanri.js` | `server/app.js` の `toAdminSession` が返す `qrUrl` と `boardUrl`（そのまま使う） |
+| `team.js`、`board.js`、`qr.js` | URL の道の形 `/e/<鍵>/…`。クエリ文字列は見ない |
+| `team.js`、`board.js` | 返事の `session`（なければ、開いているとみなす）。`team.js` は 409 の `code: "closed"` も |
+| `test/app.test.js`、`test/lambda.test.js` | `qrUrl` から鍵を取り出す（URL が `/qr` で終わること） |
 | `howto.html` | `config/glow.json` の段階の名前と境目、`team.html` のボタンの名前（文で書き写している。`test/howto.test.js` がずれを見つける） |
 | `infra/lib/app-stack.js` | `build-lambda.js` が作る `.lambda-build/` |
 | `comments.js` を使う画面 | `app.css` のクラスの名前 `<先頭>-comment`、`<先頭>-clear`（先頭は `history`、`board`、`board-show`）と `has-comment`、`with-comment` |

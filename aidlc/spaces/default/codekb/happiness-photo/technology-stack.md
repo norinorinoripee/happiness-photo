@@ -33,7 +33,9 @@
 
 ## ブラウザの機能
 
-- 撮影は、`capture="environment"` を付けたファイル選択でカメラを開きます。
+- 撮影は、`capture="environment"` を付けたファイル選択でカメラを開きます。`capture` は頼むだけの指定で、守るかどうかはブラウザしだいです。LINE などのアプリの中のブラウザでは、カメラが開かないことがあります（この作業の目的）。
+- `getUserMedia` と、ブラウザの種類の見分け（`userAgent`）は使っていません。
+- 管理の画面は、管理の鍵を localStorage に覚え、クリップボードに URL を書きます。
 - 画像の縮小は Canvas で行います。
 - 光は CSS（`box-shadow`、`conic-gradient`、`@property`、`@keyframes`）、はじける星、ハートと星、花火は Canvas と `requestAnimationFrame` で描きます。アニメーションのライブラリも、音もありません。
 - 端末の「動きを減らす」設定（`prefers-reduced-motion`）を CSS と JS の両方で見ます。

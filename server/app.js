@@ -24,6 +24,8 @@ const JSON_BODY_LIMIT = '5.8mb';
 const TOO_LARGE_MESSAGE = '画像が大きすぎます（4MB まで）';
 const JPEG_DATA_URL_PREFIX = 'data:image/jpeg;base64,';
 const MAX_TOPIC_LENGTH = 40;
+// LINE で開いても、アプリの中ではなく普通のブラウザで開くようにする印。ほかのアプリでは何も起きない（FR1）
+const OPEN_IN_BROWSER = '?openExternalBrowser=1';
 // ひとことを作るのは、送ってからこの時間までの写真だけ（前に撮った写真には作らない。FR1.3）
 const COMMENT_WINDOW_MS = 10 * 60 * 1000;
 
@@ -259,7 +261,7 @@ export async function createApp({
   function toAdminSession(req, session) {
     const { id, name, status, createdAt, closedAt, photos } = session;
     const url = `${baseUrl(req, publicBaseUrl)}/e/${sessionKey(session)}`;
-    return { id, name, status, createdAt, closedAt, photos, qrUrl: `${url}/qr`, boardUrl: `${url}/board` };
+    return { id, name, status, createdAt, closedAt, photos, qrUrl: `${url}/qr${OPEN_IN_BROWSER}`, boardUrl: `${url}/board${OPEN_IN_BROWSER}` };
   }
 
   admin.get('/sessions', wrap(async (req, res) => {
@@ -381,12 +383,12 @@ export async function createApp({
     const { session } = res.locals;
     const base = `${baseUrl(req, publicBaseUrl)}/e/${sessionKey(session)}`;
     const items = await Promise.all(teams.map(async (t) => {
-      const url = `${base}/team/${t.id}`;
+      const url = `${base}/team/${t.id}${OPEN_IN_BROWSER}`;
       const qr = await QRCode.toDataURL(url, { margin: 1, width: 320 });
       return { team: t.id, name: t.name, url, qr };
     }));
     res.set('Cache-Control', 'no-store');
-    res.json({ items, boardUrl: `${base}/board`, session: toSessionView(session) });
+    res.json({ items, boardUrl: `${base}/board${OPEN_IN_BROWSER}`, session: toSessionView(session) });
   }));
 
   app.use('/api/e/:key', api);
