@@ -55,6 +55,7 @@ async function buildHtml(name) {
     ['</head>', '  <link rel="stylesheet" href="./mock.css">\n</head>'],
     ['<script type="module"', '<script src="./mock-config.js"></script>\n  <script src="./mock-api.js"></script>\n  <script type="module"'],
   ]);
+  if (name === 'qr.html') html = replaceExact(html, name, [['href="/asobikata"', 'href="./howto.html"']]);
   html = html.replace(/<body([^>]*)>/, `<body$1>\n  ${BANNER}`);
   await writeFile(path.join(OUT, name), html);
 }
@@ -76,6 +77,8 @@ async function main() {
     await writeFile(path.join(OUT, 'static', 'js', file), js);
   }
   for (const name of ['team.html', 'board.html', 'qr.html']) await buildHtml(name);
+  // 説明ページは通信をしないので、そのまま使う
+  await cp(path.join(ROOT, 'public', 'howto.html'), path.join(OUT, 'howto.html'));
 
   await cp(path.join(FACE_API, 'dist', 'face-api.esm.js'), path.join(OUT, 'vendor', 'face-api', 'dist', 'face-api.esm.js'));
   for (const m of MODELS) {

@@ -1,0 +1,55 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1",
+    "FR2",
+    "FR3",
+    "FR4",
+    "FR5",
+    "NFR1",
+    "NFR2",
+    "NFR3"
+  ],
+  "coverage": [
+    {
+      "id": "FR1",
+      "status": "OK",
+      "target": "server/app.js"
+    },
+    {
+      "id": "FR2",
+      "status": "OK",
+      "target": "public/howto.html"
+    },
+    {
+      "id": "FR3",
+      "status": "OK",
+      "target": "public/howto.html"
+    },
+    {
+      "id": "FR4",
+      "status": "OK",
+      "target": "public/qr.html"
+    },
+    {
+      "id": "FR5",
+      "status": "OK",
+      "target": "scripts/build-mock.js"
+    },
+    {
+      "id": "NFR1",
+      "status": "OK",
+      "target": "test/howto.test.js"
+    },
+    {
+      "id": "NFR2",
+      "status": "OK",
+      "target": "public/howto.html"
+    },
+    {
+      "id": "NFR3",
+      "status": "OK",
+      "target": "server/app.js"
+    }
+  ]
+}
