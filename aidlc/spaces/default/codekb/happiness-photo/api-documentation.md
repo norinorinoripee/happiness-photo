@@ -10,7 +10,12 @@
 | `GET /e/:key/board` | 中央端末ページ |
 | `GET /e/:key/qr` | QR ページ |
 
-どれも `Cache-Control: no-store` です。
+どれも `sendPage(ファイル名)` で返し、`Cache-Control: no-store` です。
+
+- `sendPage` は `public/` の決まった1つの HTML をそのまま返すだけで、鍵を見ません。鍵を確かめるのは、経路ごとに手前に付けた `requireKey` です（API は `/api/e/:key` のルーター全体に付けています）。
+- **鍵なしで開けるページは、今は1つもありません。** 鍵なしで開けるのは、画面の部品（`/static/*`、`/vendor/face-api/*`）と `/api/healthz` だけです。`/` を含む、決めていないパスはすべて 404 です。
+- `requireKey` を付けずに `sendPage` の経路を足せば、鍵なしのページになります。経路は、最後にある 404 の処理より前に書きます。
+- `public/` をまるごと配る設定はありません。HTML を置いただけでは開けず、経路が要ります。
 
 ## REST API
 
@@ -96,6 +101,7 @@
 | `createLoadQueue({ load, onFail, wait })` | `{ push }`。1つずつ順に読む |
 | `createHistory({ listEl, moreButton, messageEl, team, fetchPhotos, photoUrl, colorOf })` | `{ load, add, update }` |
 | `comments.js` | `commentParts(photo)`、`commentElements(tag, classPrefix, photo)`、`createCommentWaiter()`、`bigShowExtraMs(…)`。出す文、出す要素、中央端末の待ち方、大きな表示を延ばす長さ |
+| `createOutbox(send)` | `{ size, add, flush }`。`flush({ onSent, onError })` は残った枚数を返す |
 | `createBoardFeed({ show, add })` | `{ receive }`。最初の1回は並べるだけ、2回目からは1枚ずつ大きく出す |
 | `happinessScore(faces)` | 0〜100 の整数、顔がなければ `null` |
 

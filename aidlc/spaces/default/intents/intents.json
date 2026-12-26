@@ -44,7 +44,15 @@
     "slug": "trial-fixes",
     "dirName": "261226-trial-fixes",
     "scope": "express",
-    "status": "in-flight",
+    "status": "complete",
     "request": "20d1f6cf"
+  },
+  {
+    "uuid": "01a2b050-ae6c-74e3-baf0-94763c23acc1",
+    "slug": "howto-page",
+    "dirName": "261226-howto-page",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "4f119bc1"
   }
 ]

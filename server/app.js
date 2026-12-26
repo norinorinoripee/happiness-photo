@@ -211,6 +211,8 @@ export async function createApp({
   }));
   app.get('/e/:key/board', requireKey, sendPage('board.html'));
   app.get('/e/:key/qr', requireKey, sendPage('qr.html'));
+  // あそびかたの説明。写真も鍵も含まないので、前もって家族に送れるように鍵なしで見せる
+  app.get('/asobikata', sendPage('howto.html'));
 
   // ---- 動いているかの確かめ（鍵なし。配ったあとのスモークテスト用）----
   // 返すのは {"ok":true} だけで、鍵も記録も写真も返さない（reliability-design.md）

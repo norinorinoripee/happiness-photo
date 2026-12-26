@@ -119,6 +119,7 @@ node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"
 | 撮影ページ | `/e/<EVENT_KEY>/team/<1〜4>` | 各チームのスマホ。URL でチームが決まるので、選ぶ操作はない |
 | 中央端末 | `/e/<EVENT_KEY>/board` | おばあちゃんの前のタブレットなど。3秒ごとに新しい写真が加わる |
 | QR ページ | `/e/<EVENT_KEY>/qr` | 4チームの QR コードを並べて表示する |
+| あそびかた | `/asobikata` | 遊び方の説明。鍵なしで開けるので、鍵、写真、名前は書かない。QR ページの「あそびかたを みる」からも開ける |
 
 ## QR ページの使い方
 
