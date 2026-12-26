@@ -114,10 +114,12 @@ test('NFR2: 返事が来ないときは、決めた時間で打ち切る（Timeo
   assert.equal(aborted, true);
 });
 
-test('NFR6: Nova の名前にすると、Claude だけの設定を送らない。Bedrock のエラーはそのまま投げる', async () => {
-  const nova = setup(reply(GOOD), { modelId: 'jp.amazon.nova-2-lite-v1:0' });
-  await nova.commenter({ image: JPEG });
-  assert.ok(!('additionalModelRequestFields' in nova.calls[0].input));
+test('NFR6: Nova と Haiku 4.5 には、新しい Claude だけの設定を送らない。Bedrock のエラーはそのまま投げる', async () => {
+  for (const modelId of ['jp.amazon.nova-2-lite-v1:0', 'jp.anthropic.claude-haiku-4-5-20251001-v1:0']) {
+    const other = setup(reply(GOOD), { modelId });
+    await other.commenter({ image: JPEG });
+    assert.ok(!('additionalModelRequestFields' in other.calls[0].input), modelId);
+  }
 
   const denied = Object.assign(new Error('no access'), { name: 'AccessDeniedException' });
   const commenter = createCommenter({ client: { send: async () => { throw denied; } }, modelId: HAIKU });

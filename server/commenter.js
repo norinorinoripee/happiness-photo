@@ -80,10 +80,10 @@ export function createCommenter({ client, modelId, timeoutMs = 11000 }) {
         role: 'user',
         content: [{ image: { format: 'jpeg', source: { bytes: image } } }, { text: topicText }],
       }],
-      // Haiku 5.5 は temperature などを受け付けない（400 になる）ので送らない
+      // 新しい Claude は temperature などを受け付けない（400 になる）ので送らない
       inferenceConfig: { maxTokens: MAX_TOKENS },
-      // effort は Claude だけの設定。短い返事なので、速い low にする
-      ...(modelId.includes('anthropic.')
+      // effort は新しい Claude だけの設定（Nova と Haiku 4.5 では使えない）。短い返事なので、速い low にする
+      ...(modelId.includes('anthropic.') && !modelId.includes('haiku-4-5')
         ? { additionalModelRequestFields: { output_config: { effort: 'low' } } }
         : {}),
     });

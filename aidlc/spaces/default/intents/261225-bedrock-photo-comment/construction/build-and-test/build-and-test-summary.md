@@ -26,7 +26,7 @@ B の番号は `test-results.md` の表。
 | NFR1 | requirements.md | 4つの失敗でも中央端末まで終わる、エラーの文なし | そのとおり | Chromium B7、B8 | build-and-test | Met |
 | NFR2-a | requirements.md | 待つ間も撮れる、12秒で打ち切り | 撮れた、11.0秒 | Chromium B5、B7 | build-and-test | Met |
 | NFR2-b | requirements.md | 本番の半分以上が8秒以内 | まだ | 本番のログ | deployment-execution | Unverified |
-| NFR3 | requirements.md | 1枚 0.3円以下（本番のトークン数） | まだ（見込みは約 0.14円以下） | 本番のログ | deployment-execution | Unverified |
+| NFR3 | requirements.md | 1枚 0.3円以下（本番のトークン数） | まだ（見込みは約 0.2円） | 本番のログ | deployment-execution | Unverified |
 | NFR4 | requirements.md | `jp.` だけ、ログに中身が出ない | そのとおり | `infra/test/stacks.test.js`、Chromium B12 | build-and-test | Met |
 | NFR5 | requirements.md | 鍵がないと断る、ほかのモデルの権限なし、`<b>` は文字 | そのとおり | `test/app.test.js`、`infra/test/stacks.test.js`（Node）、Chromium B4 | build-and-test | Met |
 | NFR6 | requirements.md | 空にすると止まる、替える場所が限られる | そのとおり | `test/lambda.test.js`、`infra/test/stacks.test.js` | build-and-test | Met |
@@ -34,7 +34,7 @@ B の番号は `test-results.md` の表。
 ## 準備の状態
 
 - ビルド：できる。テスト：通っている。
-- 配る準備：本人が Bedrock の画面で Haiku 5.5 の利用登録をすれば、配れる。登録の前に配っても、ひとことが出ないだけで、ほかは動く。
+- 配る準備：できている。モデルの Nova 2 Lite は、本人が AWS の画面で動くことを確かめた。
 
 ## 残っていること
 

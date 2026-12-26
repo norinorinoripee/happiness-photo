@@ -155,15 +155,18 @@ aws cloudfront create-invalidation --distribution-id <配信の ID> --paths '/ve
 
 ## 写真のひとこと（Bedrock）
 
-### 最初の利用登録（一度だけ）
+### モデルを決める・替える
 
-Anthropic のモデルは、AWS アカウントで初めて使うときに1回だけ利用登録が要ります。Lambda には登録の権限を付けていないので、本番に出す前に管理者が行います。
+今のモデルは Amazon の Nova 2 Lite です。はじめは Claude Haiku 5.5 にする予定でしたが、このアカウントではまだ使えませんでした（403「not available for this account」。2026年12月26日に確認）。
+
+替えるときは、先に管理者が AWS のコンソールで確かめます。
 
 1. 管理者の権限で AWS のコンソールに入り、右上のリージョンを「東京」にして、Amazon Bedrock を開きます。
-2. プレイグラウンドで Claude Haiku 5.5 を選びます。使いみちなどを聞かれたら入れます。
-3. 短い文を1回送り、返事が来れば登録は終わりです。
+2. プレイグラウンドで使いたいモデルを選びます。Anthropic のモデルでは、使いみちなどを聞かれたら入れます。
+3. 短い文を1回送り、返事が来れば使えます。
+4. `infra/config.js` の `commentModelId` を替えて、`main` にマージします。Haiku 5.5 なら `'jp.anthropic.claude-haiku-5-5'` です。空文字（`''`）にすると、ひとことが止まります。
 
-登録できないときは、`infra/config.js` の `commentModelId` を `'jp.amazon.nova-2-lite-v1:0'` に替えるか、空文字（`''`）にしてひとことを止めます。
+「not available for this account」と出るときは AWS の側の制限なので、サポートの「アカウントと請求」から、使えるように頼みます。
 
 ### ひとことが出ないとき
 
@@ -172,7 +175,7 @@ Lambda のロググループ（名前に `HappinessPhotoApp-FnLogGroup` が入�
 | ログの行 | 意味 |
 |---|---|
 | `ひとこと: 写真 12 できました 3200ms 入力 2100 出力 90 トークン` | できている。時間と料金の目安になる |
-| `… できませんでした … AccessDeniedException 403` | 利用登録がまだか、権限が足りない |
+| `… できませんでした … AccessDeniedException 403` | モデルがこのアカウントで使えないか、権限が足りない |
 | `… できませんでした … TimeoutError` | 11秒で返事が来なかった |
 | `… できませんでした … ThrottlingException 429` | Bedrock が混んでいるか、利用の上限をこえた |
 | `… できませんでした … CommentError（理由）` | 返事が長すぎる、形が違う、AI が断ったなどで使わなかった |
